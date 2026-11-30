@@ -1,0 +1,84 @@
+"""Ventana nativa para la edición familiar de Toca."""
+import logging
+import os
+import sys
+import threading
+import webbrowser
+from pathlib import Path
+
+RELEASES = "https://github.com/godie-28/toca/releases/latest"
+
+
+def configure(root):
+    data = root / "data"
+    data.mkdir(parents=True, exist_ok=True)
+    os.environ.update(BARRERAPP_EDICION="familia", BARRERAPP_LOCAL_ROOT=str(root),
+                      BARRERAPP_REAL_DATA=str(data), PULSO_DATA_DIR=str(data), PULSO_LOCAL_DIR=str(data),
+                      BARRERAPP_V2_HOME=str(root / "v2"), BARRERAPP_V2_CACHE=str(root / "v2"),
+                      BARRERAPP_CONTROL_FILE=str(root / "BARRERAPP_CONTROL.md"))
+    logging.basicConfig(filename=root / "Toca.log", level=logging.WARNING)
+
+
+def main():
+    import webview
+    from webview.menu import Menu, MenuAction
+
+    root = Path.home() / "Library" / "Application Support" / "Toca"
+    testing = "--smoke-test" in sys.argv
+    if testing:
+        import tempfile
+        test_home = Path(os.environ["TOCA_TEST_HOME"]).resolve()
+        if not test_home.is_relative_to(Path(tempfile.gettempdir()).resolve()):
+            raise ValueError("La prueba necesita una carpeta temporal.")
+        root = test_home / "Toca"
+    configure(root)
+    from pulso import backup
+    from v2 import server
+
+    backup.recover_if_broken()
+    url, app, srv = server.start_background()
+    stop = threading.Event()
+
+    def backups():
+        while not stop.is_set():
+            try:
+                backup.run()
+            except Exception:
+                logging.exception("Copia de seguridad")
+            stop.wait(3600)
+
+    worker = threading.Thread(target=backups, daemon=True)
+    worker.start()
+    try:
+        window = webview.create_window("Toca", url, width=1000, height=720, min_size=(760, 560))
+        menu = [Menu("Ayuda", [MenuAction("Descargar actualizaciones…", lambda: webbrowser.open(RELEASES))])]
+        if testing:
+            # CI runs this in two fresh processes against the same temporary store.
+            from smoke_ui import exercise
+            passed = []
+
+            def check():
+                try:
+                    exercise(window, creating="--create-task" in sys.argv)
+                    passed.append(True)
+                except Exception:
+                    logging.exception("Prueba de la ventana")
+                finally:
+                    window.destroy()
+
+            webview.start(check, gui="cocoa", menu=menu)
+            return 0 if passed else 1
+        webview.start(gui="cocoa", menu=menu)
+        return 0
+    finally:
+        stop.set()
+        worker.join()
+        srv.shutdown()
+        srv.server_close()
+        app.ctl.close()
+        app.store.close()
+        app.journal.conn.close()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
