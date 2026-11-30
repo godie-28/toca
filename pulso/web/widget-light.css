@@ -1,0 +1,27 @@
+/* Compact widget · light version (owner's request 2026-11-25: «la versión reducida solo sale en Dark»).
+   Follows the same light / dark choice as Barrerapp V2 (click on the logo): the shell tells the widget which one
+   (ShellApi.theme) and the widget sets html[data-theme]. Dark stays exactly as before (tokens.css); here only the
+   colours change, to V2's light palette (v2/ui/lab.css): paper plates, black ink, green and orange accents. */
+html[data-theme="light"] {
+  --void: #ECEEE9; --plate: #FAFBF8; --raised: #FFFFFF; --muted: #CDD2CB; --strong: #9AA19C;
+  --g: #00B85C; --gm: #006B36; --o: #FF5A1F; --oe: #B83A00; --amb: #B07A00; --cy: #0B8A94; --dng: #D41F3A; --unk: #9AA19C;
+  --t1: #0B0D0C; --t2: #2E3330; --t3: #6F7671; --inv: #FFFFFF;
+  --g-rgb: 0 184 92; --o-rgb: 255 90 31; --t1-rgb: 11 13 12;
+  /* glow is for the dark screen; on paper it stays a faint halo */
+  --glow-low-g: none; --glow-med-g: 0 0 0 1px rgb(var(--g-rgb) / .25);
+  --glow-low-o: none; --glow-med-o: 0 0 0 1px rgb(var(--o-rgb) / .25);
+  --drop-med-g: none; --drop-med-o: none;
+  --emb-ink: var(--t1); --emb-acc: var(--o);
+}
+html[data-theme="light"].no-shell body { background: radial-gradient(1200px 700px at 30% 20%, #F4F5F1, #D9DDD6 70%); }
+/* modules: white paper plate with the same hard black rim (only opaque pixels outside a module) */
+html[data-theme="light"] .mod { background: linear-gradient(180deg, #FFFFFF, #F3F5F0); border-color: var(--muted); box-shadow: 0 0 0 1px #0B0D0C, 3px 3px 0 0 #0B0D0C; }
+html[data-theme="light"] .mod::before { opacity: 1; }
+html[data-theme="light"] .row { border-bottom-color: var(--muted); }
+html[data-theme="light"] .row:hover, html[data-theme="light"] .wtask:hover { background: #EEF6F0; }
+html[data-theme="light"] .tag { color: #FFFFFF; }
+html[data-theme="light"] .tag.g { background: var(--gm); }
+html[data-theme="light"] .switch span.on { color: #FFFFFF; }
+html[data-theme="light"] .ib:hover { background: rgb(var(--t1-rgb) / .06); }
+html[data-theme="light"] .fx-card { background: #FFFFFF; }
+html[data-theme="light"] ::selection { background: rgb(var(--o-rgb) / .3); color: var(--t1); }

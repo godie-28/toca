@@ -1,0 +1,88 @@
+/* Compact widget: floating modules on a transparent window (no parent surface). Read-only glance.
+   Densities: compact (default, 360 px window) and normal (440 px, with descriptions). The 12 px transparent
+   margin is where the modules' shadow and glow live. */
+html, body { overflow: hidden; user-select: none; }
+.desk { display: flex; flex-direction: column; gap: 8px; padding: 12px; width: 100vw; }
+html.no-shell .desk { width: 360px; margin: 40px auto; }
+html.no-shell .desk.normal { width: 440px; }
+.dim { color: var(--t3); }
+
+/* control strip: no brand — the priority switch (PROYECTOS | TAREAS) is the header. A short grip on the left
+   moves the widget; the icons sit at the right. */
+.mod-bar { display: flex; align-items: center; gap: 3px; min-height: 46px; padding: 6px 5px 6px 6px; }
+.mod-bar .grab { flex: none; align-self: stretch; display: flex; align-items: center; gap: 5px; width: 26px; padding-left: 4px; cursor: move; }
+.sigil { width: 8px; height: 10px; background: url(toca-marca.svg) center / contain no-repeat; flex: none; }   /* Toca's triangle, no tile */
+.grip { width: 4px; height: 16px; flex: none; background: radial-gradient(circle, var(--strong) 1px, transparent 1.4px) 0 0 / 4px 4px; }
+.mod-bar .ib { width: 26px; }
+.view-switch { flex: 1; min-width: 0; margin-right: 4px; padding: 3px; gap: 3px; }
+.view-switch span { flex: 1; text-align: center; font: 700 10.5px/1 var(--mono); letter-spacing: .14em; padding: 9px 4px 8px; }
+.view-switch span:not(.on) { color: var(--t2); background: rgb(var(--t1-rgb) / .03); }
+.view-switch span.on { box-shadow: var(--glow-med-o); }
+#clock { flex: none; color: var(--t3); white-space: nowrap; margin-right: 4px; }
+.desk:not(.normal) #clock { display: none; }
+
+/* projects */
+.rows { list-style: none; margin: 0; padding: 0; }
+.row {
+  display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; grid-template-areas: "em names pulse" "em bar bar";
+  column-gap: 10px; row-gap: 7px; align-items: center; padding: 10px 12px 11px; cursor: pointer;
+  border-bottom: 1px solid rgb(31 54 41 / .8); position: relative;
+}
+.row:last-child { border-bottom: 0; }
+.row:hover { background: rgb(var(--g-rgb) / .035); }
+.row:hover .name { text-shadow: var(--glow-low-g); }
+.row .emblem { grid-area: em; align-self: start; margin-top: 2px; }
+.row .names { grid-area: names; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.row .inst { font: 500 9px/1.3 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--t3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }   /* 1.3: the accent of a capital Ó is not clipped */
+.row .name { font: 500 16px/1.15 var(--font); color: var(--t1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+             overflow: hidden; overflow-wrap: anywhere; }   /* two lines: long names stay distinguishable */
+.row .sub { font-size: 11.5px; line-height: 1.3; color: var(--t3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.row .pulse { grid-area: pulse; align-self: start; margin-top: 12px; }
+.row .pbar { grid-area: bar; }
+.row .stamp { position: absolute; right: 12px; top: 28px; }
+.empty { margin: 0; padding: 12px; }
+
+/* compact density: pulse label hidden (glyph keeps the reading; label on hover/title) */
+.desk:not(.normal) .row .pulse .plab { display: none; }
+.desk.normal:not(.view-tasks) .row { grid-template-columns: 34px minmax(0, 1fr); grid-template-areas: "em names" "em pulse" "em bar"; padding: 12px 14px 13px; }
+.desk.normal:not(.view-tasks) .row .pulse { margin-top: 0; justify-self: start; }
+.desk.normal:not(.view-tasks) .row .name { font-size: 18px; }
+
+/* tasks (read-only here; editing lives in the expanded view) */
+.task-list { list-style: none; margin: 0; padding: 4px 0; }
+.wtask { display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px; font-size: 15px; line-height: 1.3; cursor: pointer; }
+.wtask:hover { background: rgb(var(--g-rgb) / .035); }
+.wtask .tick { width: 12px; height: 12px; margin-top: 4px; border: 1.5px solid var(--strong); flex: none; }
+.wtask .ttext { min-width: 0; overflow-wrap: anywhere; color: var(--t1); }
+.wtask .tproj { display: flex; align-items: center; gap: 5px; margin-top: 3px; font: 500 9px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--o); }
+.wtask-empty { padding: 10px 12px; }
+.more { margin: 0 12px 8px 34px; font-size: 12px; }
+
+/* tasks view: a reconfiguration — tasks dominate, projects compress into a strip */
+.view-tasks .mod-tasks { order: 1; }
+.view-tasks .mod-projects { order: 2; }
+.view-tasks .mod-foot { order: 3; }
+.view-tasks .row { grid-template-columns: 16px minmax(0, 1fr) 84px; grid-template-areas: "em names bar"; padding: 6px 12px; row-gap: 0; }
+.view-tasks .row .inst, .view-tasks .row .sub, .view-tasks .row .pulse, .view-tasks .row .stamp { display: none; }
+.view-tasks .row .name { font-size: 12.5px; color: var(--t2); }
+.view-tasks .row .pbar .plabel { display: none; }
+.view-tasks .row .pbar .track { height: 5px; }
+.mod-bar { order: 0; }
+
+/* footer */
+.foot { padding: 4px 0; }
+.line { display: block; width: 100%; text-align: left; padding: 6px 12px; font: 500 10px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase;
+        color: var(--t2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.line:hover { color: var(--t1); background: rgb(var(--t1-rgb) / .04); }
+.asof { margin: 2px 12px 6px; font: 500 9.5px/1.3 var(--mono); letter-spacing: .08em; color: var(--amb); }
+
+/* reconfiguration: a brief recalibration sweep on each module (not in reduced motion) */
+.recal .mod::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, transparent, rgb(var(--g-rgb) / .10) 48%, rgb(var(--g-rgb) / .5) 50%, transparent 52%);
+  background-size: 100% 220%; animation: recal 420ms var(--ease) both; }
+@keyframes recal { from { background-position: 0 100%; } to { background-position: 0 -20%; } }
+.rm .recal .mod::after { display: none; }
+
+/* V1: suggestions for today, read-only in the widget */
+.wsuggest .ttext { color: var(--t3); }
+.wsuggest .tick.sugg { border-style: dashed; display: inline-flex; align-items: center; justify-content: center; font-size: 10px; color: var(--t3); }

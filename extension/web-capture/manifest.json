@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Barrerapp Web Capture",
+  "version": "1.0.6",
+  "description": "Captura local (modo sombra) de tus conversaciones en chatgpt.com y claude.ai hacia Barrerapp. Sin red, sin API.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqLuS9LLrucfazR6izvXiAOeO9K0DBtJcUyvDq3FDMZlCT99xXdgKw64lw1aFng5RzNqHWf7AizRJe8WrGRdmECuUjCiMl3mg+OPKrIrqA9edJ+ShABYa25p5F7wi8TnlPFF3YiylSCfdaE1AEpkb226tShINhY4UZhVX49DJEslkFc0sG/0xwOis0VajSuCenN1D1OEJ51l4OprZ72OXAPDzWZ50NywQoyX/sc0Pzn2W9VWf9BxR+4iVDhljQ+NUZk3U/LVzPypR+pjUQ5tAJwexeWiRE56gLum8LDEbXm1gypnRuL1LoENnnLy4S1CMXcHIoppkMurUESdAO/PpQwIDAQAB",
+  "permissions": ["nativeMessaging", "storage", "alarms"],
+  "host_permissions": ["https://chatgpt.com/*", "https://claude.ai/*"],
+  "background": {"service_worker": "background.js"},
+  "content_scripts": [
+    {"matches": ["https://chatgpt.com/*"], "js": ["engine.js", "adapters/chatgpt.js"], "run_at": "document_idle", "all_frames": false},
+    {"matches": ["https://claude.ai/*"], "js": ["engine.js", "adapters/claude.js"], "run_at": "document_idle", "all_frames": false}
+  ],
+  "action": {"default_title": "Barrerapp Web Capture", "default_popup": "options.html"},
+  "options_ui": {"page": "options.html", "open_in_tab": false},
+  "minimum_chrome_version": "116"
+}

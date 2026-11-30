@@ -1,0 +1,864 @@
+{
+ "synthetic": true,
+ "note": "Casos SINTÉTICOS inventados solo para probar las representaciones de trayectoria. No son proyectos reales, no se guardan en la base de datos y nunca se mezclan con la historia de Barrerapp ni de ningún otro proyecto. Los números de día son relativos e inventados.",
+ "fixtures": [
+  {
+   "key": "progreso-alcance-estable",
+   "name": "Sintético · Progreso con alcance estable",
+   "description": "Cuatro avances seguidos sin cambios de alcance.",
+   "targets": [
+    "Hito A (sintético)"
+   ],
+   "steps": [
+    {
+     "t": 1,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 1"
+      }
+     ]
+    },
+    {
+     "t": 3,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 2"
+      }
+     ]
+    },
+    {
+     "t": 6,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 3"
+      }
+     ]
+    },
+    {
+     "t": 8,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 4"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "direction": "closer",
+    "latest_progress": true,
+    "latest_relative": "closer"
+   }
+  },
+  {
+   "key": "progreso-y-alcance-mismo-paso",
+   "name": "Sintético · Avance y aumento de alcance en el mismo paso",
+   "description": "En el último paso hubo un avance real, pero en ese mismo paso se comprometieron dos piezas nuevas: hubo progreso y aun así la posición relativa empeoró.",
+   "targets": [
+    "Hito A (sintético)"
+   ],
+   "steps": [
+    {
+     "t": 1,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 1"
+      }
+     ]
+    },
+    {
+     "t": 3,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 2"
+      }
+     ]
+    },
+    {
+     "t": 5,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 3"
+      },
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió la pieza nueva X (sintético)"
+      },
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió la pieza nueva Y (sintético)"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "direction": "farther",
+    "latest_progress": true,
+    "latest_relative": "farther"
+   }
+  },
+  {
+   "key": "reduccion-alcance",
+   "name": "Sintético · Reducción de alcance",
+   "description": "El alcance crece, luego se recorta una parte comprometida y el proyecto vuelve a acercarse.",
+   "targets": [
+    "Hito A (sintético)"
+   ],
+   "steps": [
+    {
+     "t": 1,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 1"
+      }
+     ]
+    },
+    {
+     "t": 3,
+     "events": [
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió la pieza nueva X (sintético)"
+      },
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió la pieza nueva Y (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 5,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 2"
+      }
+     ]
+    },
+    {
+     "t": 7,
+     "events": [
+      {
+       "type": "scope_reduction",
+       "text": "Se descartó la pieza Y (sintético)"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "direction": "closer",
+    "latest_progress": false,
+    "latest_relative": "closer"
+   }
+  },
+  {
+   "key": "estancamiento-largo",
+   "name": "Sintético · Estancamiento largo",
+   "description": "Dos avances y después mucha actividad sin progreso durante semanas.",
+   "targets": [
+    "Hito A (sintético)"
+   ],
+   "steps": [
+    {
+     "t": 1,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 1"
+      }
+     ]
+    },
+    {
+     "t": 2,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 2"
+      }
+     ]
+    },
+    {
+     "t": 5,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación sin progreso (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 20,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación sin progreso (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 45,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación sin progreso (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 70,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación sin progreso (sintético)"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "direction": "stable",
+    "latest_progress": false,
+    "latest_relative": "none"
+   }
+  },
+  {
+   "key": "bloqueo-y-recuperacion",
+   "name": "Sintético · Bloqueo y recuperación",
+   "description": "Un bloqueo frena el proyecto; se resuelve y vuelve a avanzar.",
+   "targets": [
+    "Hito A (sintético)"
+   ],
+   "steps": [
+    {
+     "t": 1,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 1"
+      }
+     ]
+    },
+    {
+     "t": 3,
+     "events": [
+      {
+       "type": "blocker",
+       "text": "Bloqueo: falta una respuesta externa (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 4,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación sobre el bloqueo (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 9,
+     "events": [
+      {
+       "type": "unblocked",
+       "text": "Llegó la respuesta; bloqueo resuelto (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 10,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 2"
+      }
+     ]
+    },
+    {
+     "t": 12,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 3"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "direction": "closer",
+    "latest_progress": true,
+    "latest_relative": "closer"
+   }
+  },
+  {
+   "key": "hito-nueva-etapa",
+   "name": "Sintético · Hito alcanzado → nueva etapa",
+   "description": "Tres avances completan el Hito A; empieza la etapa del Hito B con un primer avance.",
+   "targets": [
+    "Hito A (sintético)",
+    "Hito B (sintético)",
+    "Hito C (sintético)"
+   ],
+   "steps": [
+    {
+     "t": 1,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 1"
+      }
+     ]
+    },
+    {
+     "t": 3,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 2"
+      }
+     ]
+    },
+    {
+     "t": 5,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 3"
+      }
+     ]
+    },
+    {
+     "t": 6,
+     "events": [
+      {
+       "type": "milestone",
+       "text": "Hito A alcanzado (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 8,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Primer avance hacia el Hito B (sintético)"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "direction": "closer",
+    "latest_progress": true,
+    "latest_relative": "closer",
+    "milestones_reached": 1
+   }
+  },
+  {
+   "key": "escaso-incierto",
+   "name": "Sintético · Escaso / incierto",
+   "description": "Un avance probable sin momento conocido y una conversación aislada: no hay base para decir hacia dónde va.",
+   "targets": [
+    "Hito A (sintético)"
+   ],
+   "steps": [
+    {
+     "events": [
+      {
+       "type": "progress",
+       "text": "Posible avance, momento desconocido (sintético)",
+       "certainty": "probable"
+      }
+     ]
+    },
+    {
+     "t": 2,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación aislada (sintético)"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "direction": "unknown",
+    "latest_progress": false,
+    "latest_relative": "none"
+   }
+  },
+  {
+   "key": "escala-50-eventos",
+   "name": "Sintético · Escala: 50 eventos y 2 hitos",
+   "description": "Historia larga para comprobar si cada representación sigue siendo legible con muchos eventos.",
+   "targets": [
+    "Hito A (sintético)",
+    "Hito B (sintético)",
+    "Hito C (sintético)"
+   ],
+   "steps": [
+    {
+     "t": 2,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 1"
+      }
+     ]
+    },
+    {
+     "t": 4,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 2"
+      }
+     ]
+    },
+    {
+     "t": 6,
+     "events": [
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió una pieza nueva (sintético 3)"
+      }
+     ]
+    },
+    {
+     "t": 8,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 4"
+      }
+     ]
+    },
+    {
+     "t": 10,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación sin progreso (sintético 5)"
+      }
+     ]
+    },
+    {
+     "t": 12,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 6"
+      }
+     ]
+    },
+    {
+     "t": 14,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 7"
+      }
+     ]
+    },
+    {
+     "t": 16,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 8"
+      }
+     ]
+    },
+    {
+     "t": 18,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 9"
+      }
+     ]
+    },
+    {
+     "t": 20,
+     "events": [
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió una pieza nueva (sintético 10)"
+      }
+     ]
+    },
+    {
+     "t": 22,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 11"
+      }
+     ]
+    },
+    {
+     "t": 24,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 12"
+      }
+     ]
+    },
+    {
+     "t": 26,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 13"
+      }
+     ]
+    },
+    {
+     "t": 28,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 14"
+      }
+     ]
+    },
+    {
+     "t": 30,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 15"
+      }
+     ]
+    },
+    {
+     "t": 32,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación sin progreso (sintético 16)"
+      }
+     ]
+    },
+    {
+     "t": 34,
+     "events": [
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió una pieza nueva (sintético 17)"
+      }
+     ]
+    },
+    {
+     "t": 36,
+     "events": [
+      {
+       "type": "milestone",
+       "text": "Hito A alcanzado (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 38,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 19"
+      }
+     ]
+    },
+    {
+     "t": 40,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 20"
+      }
+     ]
+    },
+    {
+     "t": 42,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 21"
+      }
+     ]
+    },
+    {
+     "t": 44,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 22"
+      }
+     ]
+    },
+    {
+     "t": 46,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 23"
+      }
+     ]
+    },
+    {
+     "t": 48,
+     "events": [
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió una pieza nueva (sintético 24)"
+      }
+     ]
+    },
+    {
+     "t": 50,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 25"
+      }
+     ]
+    },
+    {
+     "t": 52,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 26"
+      }
+     ]
+    },
+    {
+     "t": 54,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación sin progreso (sintético 27)"
+      }
+     ]
+    },
+    {
+     "t": 56,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 28"
+      }
+     ]
+    },
+    {
+     "t": 58,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 29"
+      }
+     ]
+    },
+    {
+     "t": 60,
+     "events": [
+      {
+       "type": "scope_reduction",
+       "text": "Se descartó una pieza comprometida (sintético 30)"
+      }
+     ]
+    },
+    {
+     "t": 62,
+     "events": [
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió una pieza nueva (sintético 31)"
+      }
+     ]
+    },
+    {
+     "t": 64,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 32"
+      }
+     ]
+    },
+    {
+     "t": 66,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 33"
+      }
+     ]
+    },
+    {
+     "t": 68,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 34"
+      }
+     ]
+    },
+    {
+     "t": 70,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 35"
+      }
+     ]
+    },
+    {
+     "t": 72,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 36"
+      }
+     ]
+    },
+    {
+     "t": 74,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 37"
+      }
+     ]
+    },
+    {
+     "t": 76,
+     "events": [
+      {
+       "type": "milestone",
+       "text": "Hito B alcanzado (sintético)"
+      }
+     ]
+    },
+    {
+     "t": 78,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 39"
+      }
+     ]
+    },
+    {
+     "t": 80,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 40"
+      }
+     ]
+    },
+    {
+     "t": 82,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 41"
+      }
+     ]
+    },
+    {
+     "t": 84,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 42"
+      }
+     ]
+    },
+    {
+     "t": 86,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 43"
+      }
+     ]
+    },
+    {
+     "t": 88,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 44"
+      }
+     ]
+    },
+    {
+     "t": 90,
+     "events": [
+      {
+       "type": "scope_increase",
+       "text": "Se comprometió una pieza nueva (sintético 45)"
+      }
+     ]
+    },
+    {
+     "t": 92,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 46"
+      }
+     ]
+    },
+    {
+     "t": 94,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 47"
+      }
+     ]
+    },
+    {
+     "t": 96,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 48"
+      }
+     ]
+    },
+    {
+     "t": 98,
+     "events": [
+      {
+       "type": "activity",
+       "text": "Conversación sin progreso (sintético 49)"
+      }
+     ]
+    },
+    {
+     "t": 100,
+     "events": [
+      {
+       "type": "progress",
+       "text": "Avance sintético 50"
+      }
+     ]
+    }
+   ],
+   "expect": {
+    "direction": "closer",
+    "latest_progress": true,
+    "latest_relative": "closer",
+    "milestones_reached": 2
+   }
+  }
+ ]
+}

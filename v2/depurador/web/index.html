@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Barrerapp · Depurador</title>
+<link rel="stylesheet" href="/ui/lab.css">
+<link rel="stylesheet" href="/dep/dep.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <span class="mark" aria-hidden="true"></span>
+    <div>
+      <div class="lbl">Barrerapp · herramienta temporal</div>
+      <div class="title">DEPURADOR DE PROYECTOS</div>
+    </div>
+  </div>
+  <div class="counters" id="gauge" aria-live="polite">
+    <div class="ctr" title="Todos los candidatos tras agrupar, decididos o no"><span class="lbl">Total</span><span class="num v" id="c-total">00</span><span class="sub">candidatos</span></div>
+    <div class="ctr hot" title="Sin decisión en el depurador ni en V1 (incluye pospuestos)"><span class="lbl">Pendientes</span><span class="num v" id="c-pending">00</span><span class="sub" id="c-pending-sub">sin decidir</span></div>
+    <div class="ctr" title="Decididos en el depurador durante esta sesión"><span class="lbl">Revisados</span><span class="num v" id="c-session">00</span><span class="sub">en esta sesión</span></div>
+    <div class="ctr" title="Con decisión vigente en el depurador, en cualquier sesión"><span class="lbl">Decididos</span><span class="num v" id="c-v2">00</span><span class="sub">en el depurador</span></div>
+    <div class="ctr" title="Marcados en Barrerapp V1 y no reclasificados aquí"><span class="lbl">Decisiones V1</span><span class="num v" id="c-v1">00</span><span class="sub">anteriores</span></div>
+    <div class="g-cells" id="g-cells" title="Un cuadro por candidato: verde activado, gris conservado, naranja descartado, tenue = decisión de V1"></div>
+  </div>
+  <div class="top-actions">
+    <button class="key sm ghost" id="undo" title="Deshacer la última decisión (Z)">Deshacer <kbd>Z</kbd></button>
+    <button class="key sm" id="finish">Resultado</button>
+    <a class="key sm ghost" href="/hoy">Prototipo Hoy →</a>
+  </div>
+</header>
+
+<main class="grid">
+  <aside class="rail">
+    <input class="field" id="q" type="search" placeholder="Buscar candidato o conversación  /" autocomplete="off">
+    <nav id="filters" aria-label="Grupos"></nav>
+    <div class="rail-foot">
+      <div class="lbl">Fuente</div>
+      <p id="snap" class="small"></p>
+      <button class="key sm ghost" id="resnap" title="Volver a copiar los datos reales (solo lectura)">Actualizar copia</button>
+      <p class="small mute">Tus decisiones se guardan aparte y se pueden deshacer. Todavía no cambian Barrerapp V1.</p>
+    </div>
+  </aside>
+
+  <section class="stage" id="stage" aria-live="polite"></section>
+
+  <aside class="queue">
+    <div class="q-head"><span class="lbl" id="q-title">En este filtro</span><span class="num small" id="q-count"></span></div>
+    <div class="small mute" id="q-filter"></div>
+    <ol id="queue"></ol>
+  </aside>
+</main>
+
+<dialog id="merge" class="dlg plate">
+  <form method="dialog">
+    <div class="lbl">Fusionar</div>
+    <h2 id="merge-title">Fusionar con…</h2>
+    <p class="small mute">El candidato pasa a formar parte del destino. Se puede deshacer; no se borra evidencia.</p>
+    <div id="merge-list" class="merge-list"></div>
+    <div class="dlg-foot"><button class="key sm ghost" value="cancel">Cancelar <kbd>Esc</kbd></button></div>
+  </form>
+</dialog>
+
+<dialog id="edit" class="dlg plate">
+  <form id="edit-form">
+    <div class="lbl">Corregir antes de clasificar</div>
+    <h2>Tus correcciones</h2>
+    <p class="small mute">Se guardan en el diario del depurador junto al original. No cambian Barrerapp V1.</p>
+    <label class="lbl" for="e-name">Nombre</label>
+    <input class="field" id="e-name" maxlength="200" required>
+    <div class="e-orig"><span class="small mute" id="e-name-orig"></span><button type="button" class="lnk" id="e-name-r">Restaurar</button></div>
+    <label class="lbl" for="e-obj">Objetivo</label>
+    <textarea class="field" id="e-obj" rows="3" maxlength="500" placeholder="Desconocido"></textarea>
+    <div class="e-orig"><span class="small mute" id="e-obj-orig"></span><button type="button" class="lnk" id="e-obj-r">Restaurar</button></div>
+    <label class="lbl" for="e-inst">Institución</label>
+    <select class="field" id="e-inst"></select>
+    <p class="small mute">Solo instituciones conocidas. «Sin confirmar» deja constancia de que no lo sabes todavía.</p>
+    <div class="dlg-foot"><button type="button" class="key sm ghost" onclick="this.closest('dialog').close()">Cancelar <kbd>Esc</kbd></button><button class="key sm go" type="submit">Guardar <kbd>⏎</kbd></button></div>
+  </form>
+</dialog>
+
+<dialog id="result" class="dlg plate wide">
+  <div class="lbl">Resultado de la sesión</div>
+  <h2>Depuración</h2>
+  <div class="res-grid" id="res-grid"></div>
+  <p class="small mute" id="res-note"></p>
+  <div class="dlg-foot">
+    <a class="key sm ghost" href="/api/dep/export" download="depurador-decisiones.json">Exportar decisiones (JSON)</a>
+    <button class="key sm ghost" id="new-session">Empezar sesión nueva</button>
+    <button class="key sm go" id="close-result">Seguir revisando</button>
+  </div>
+</dialog>
+
+<div id="toast" class="toast" role="status"></div>
+<script src="/iconos.js"></script>
+<script src="/emblems.js"></script>
+<script src="/emblems_dueno.js"></script>
+<script src="/dep/dep.js"></script>
+</body>
+</html>

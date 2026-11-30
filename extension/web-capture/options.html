@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Barrerapp Web Capture</title>
+<style>
+  body { font: 13px/1.45 system-ui, "Segoe UI", sans-serif; margin: 0; padding: 14px 16px; width: 320px; color: #1d2330; background: #fff; }
+  h1 { font-size: 14px; margin: 0 0 2px; }
+  p.sub { margin: 0 0 12px; color: #5b6475; font-size: 12px; }
+  label { display: block; font-weight: 600; margin-bottom: 4px; }
+  .row { display: flex; gap: 6px; }
+  input { flex: 1; padding: 6px 8px; border: 1px solid #c9cfda; border-radius: 6px; font: inherit; }
+  button { padding: 6px 10px; border: 1px solid #c9cfda; border-radius: 6px; background: #f3f5f9; font: inherit; cursor: pointer; }
+  button.primary { background: #1d2330; color: #fff; border-color: #1d2330; }
+  .hint { color: #5b6475; font-size: 12px; margin: 4px 0 12px; }
+  .err { color: #a32020; }
+  dl { display: grid; grid-template-columns: auto 1fr; gap: 3px 10px; margin: 10px 0; }
+  dt { color: #5b6475; } dd { margin: 0; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; background: #9aa3b2; }
+  .ok { background: #2e9d5b; } .warn { background: #d08a12; } .bad { background: #c73a3a; }
+  .warn-box { background: #fff4e0; border: 1px solid #e8b04a; color: #7a4b00; border-radius: 6px; padding: 6px 8px; margin: 0 0 10px; font-size: 12px; }
+  .foot { color: #5b6475; font-size: 11px; border-top: 1px solid #e5e8ee; padding-top: 8px; }
+</style>
+</head>
+<body>
+  <h1>Barrerapp Web Capture</h1>
+  <p class="sub"><span id="ver"></span> · Modo sombra · solo chatgpt.com y claude.ai · todo se queda en este PC</p>
+  <label for="label">Etiqueta de este perfil de Chrome</label>
+  <form class="row" id="labelForm"><input id="label" maxlength="32" placeholder="personal" autocomplete="off"><button id="save" class="primary" type="submit">Guardar</button></form>
+  <div class="hint" id="hint">Minúsculas, números, guion o guion bajo. Sin etiqueta no se envía nada.</div>
+  <div class="warn-box" id="noLabel" hidden>Falta la etiqueta: escríbela y pulsa Guardar (o Enter).</div>
+  <dl id="state"></dl>
+  <div class="row"><button id="ping">Probar conexión con Barrerapp</button></div>
+  <p class="hint">¿ChatGPT o Claude ya estaban abiertos cuando instalaste la extensión? Recarga esas pestañas (F5) para que empiece a leerlas.</p>
+  <p class="foot">Lee solo el texto de los mensajes de tus conversaciones en esos dos sitios. Nunca otras webs, adjuntos, imágenes, formularios, teclas ni portapapeles.</p>
+  <script src="options.js"></script>
+</body>
+</html>

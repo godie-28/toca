@@ -1,0 +1,1271 @@
+"use strict";
+/* Barrerapp V2 · Hoy. Open → see Hoy → choose a unit → do it → complete → reward → see progress → go on.
+   Data: the real store (through V1's domain code) or, with --sandbox, a disposable copy with scenarios.
+   Trabajo lives in app.js, Mis proyectos in tree.js. */
+const $ = (s, r = document) => r.querySelector(s);
+const el = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/* 24 h or AM/PM (2026-11-30): clicking the clock switches; remembered on this computer. Every time shown follows it. */
+let H12 = false;
+try { H12 = localStorage.getItem("barrerapp.reloj") === "12"; } catch (e) { /* no storage: 24 h */ }
+const ampm = (h) => (h < 12 ? "AM" : "PM");
+const h12 = (h) => (h % 12 || 12);
+const hm = (v) => { if (!v || !H12) return v || ""; const h = +v.slice(0, 2); return h12(h) + v.slice(2, 5) + " " + ampm(h); };
+const hhmm = (ts) => { const d = new Date(ts * 1000); return hm(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")); };
+const S = { st: null, mode: "hoy", drawer: null, fresh: {}, dayClosed: false, rm: false };
+/* A copy for someone other than the owner (family / public, 2026-11-30): the server marks the page data-simple.
+   Plain words (tarea, proyecto, pendientes), no Trabajo tab, no institutions. The owner's app is unchanged. */
+const SIMPLE = document.documentElement.dataset.simple === "1";
+const W = (owner, simple) => (SIMPLE ? simple : owner);
+const CK = '<svg class="ck" width="14" height="14" viewBox="0 0 14 14"><path d="M2 7.5 5.5 11 12 3" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="square"/></svg>';
+const ST_LABEL = { in_progress: "en curso", committed: "comprometida", done: "hecha", verified: "verificada" };
+
+async function api(action, body) {
+  const r = await fetch("/api/hoy/" + action, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  if (j.control_sync && typeof onControlSync === "function") onControlSync(j.control_sync);
+  return j;
+}
+const NO_BADGE = (px, ink) => `<svg width="${px}" height="${px}" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9.5" fill="none" stroke="${ink || "var(--rule-2)"}" stroke-width="1.4" stroke-dasharray="2.4 2.6"/><circle cx="12" cy="12" r="2.2" fill="${ink || "var(--rule-2)"}"/></svg>`;
+const emb = (key, px, colors) => key && key !== "none" && typeof Emblems !== "undefined"
+  ? Emblems.markup(key, px, colors || { ink: "var(--emb-ink)", acc: "var(--emb-acc)" }) : NO_BADGE(px, colors && colors.ink === "#E9EFEA" ? "#5E7266" : null);
+const embEl = (key, px) => `<span class="emblem${key && key !== "none" ? "" : " none"}" style="width:${px}px;height:${px}px;display:inline-block" title="${key && key !== "none" ? "" : "Sin insignia"}">${emb(key, px)}</span>`;
+/* Hoy's view of a V1 project: its entity in the six mother trees (server: app_api.hoy_context) */
+const relOf = (pid) => (S.st && S.st.rel && pid != null ? S.st.rel[String(pid)] : null);
+const badgeOf = (t) => { const r = relOf(t.project_id); return r ? r.badge : t.project_id ? t.institution : (S.st.label_badges || {})[t.label] || null; };
+function ctxLine(t, px) {
+  const r = relOf(t.project_id);
+  if (t.project_id) return `${embEl(badgeOf(t), px)}<span class="cx-n">${esc(t.project_name || (r && r.name) || "")}</span>${r && !r.is_mother ? `<span class="cx-m">${esc(r.mother_name)}</span>` : ""}`;
+  if (isRoutine(t)) return `<span class="rt-ic" style="width:${px + 2}px;height:${px + 2}px">${routineIcon(t.label.slice(7))}</span><span class="cx-n">Rutina</span>`;
+  if (!t.label) return `<span class="cx-n cx-loose">Tarea suelta</span>`;
+  return `${embEl(badgeOf(t), px)}<span class="cx-n">${esc(t.label)}</span><span class="cx-m">tarea suelta</span>`;
+}
+const isRoutine = (t) => !!(t && t.label && t.label.startsWith("rutina:"));
+const iconOf = (name, px = 24) => ICON[name] || (typeof icono === "function" ? icono(name, px) : "");
+const routineIcon = (k) => { const r = [...((S.st && S.st.routine_catalog) || []), ...((S.st && S.st.routines) || [])].find((x) => x.key === k); return iconOf((r && r.icon) || k); };
+
+/* Icon picker (routines and project emblems): a grid of the library icons, filterable by name. Calls onPick(name)
+   or onPick(null) for «none» when allowNone. Closes on Esc, outside click or a choice; focus returns to the opener. */
+function openIconPicker(anchor, { current = null, onPick, allowNone = false, noneLabel = "Sin emblema", extra = [] } = {}) {
+  closeIconPicker();
+  const pop = el("div", "icon-pick plate");
+  pop.setAttribute("role", "dialog");
+  pop.setAttribute("aria-label", "Elegir icono");
+  const items = [...extra, ...Object.entries(typeof ICONOS !== "undefined" ? ICONOS : {}).map(([k, v]) => ({ key: k, label: v[0], svg: icono(k, 22) }))];
+  pop.innerHTML = `<input class="field ip-q" placeholder="Buscar: casa, perro, viaje…" aria-label="Buscar icono">
+    <div class="ip-grid" role="listbox">${allowNone ? `<button type="button" class="ip-i ip-none${current ? "" : " on"}" data-k="" title="${esc(noneLabel)}" aria-label="${esc(noneLabel)}">∅</button>` : ""}${items.map((i) =>
+      `<button type="button" class="ip-i${i.key === current ? " on" : ""}" data-k="${esc(i.key)}" data-l="${esc(i.label.toLowerCase())}" title="${esc(i.label)}" aria-label="${esc(i.label)}">${i.svg}</button>`).join("")}</div>`;
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect(), w = Math.min(360, innerWidth - 16);
+  pop.style.width = w + "px";
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+  const below = r.bottom + 6, h = Math.min(320, pop.offsetHeight);
+  pop.style.top = (below + h < innerHeight - 8 ? below : Math.max(8, r.top - h - 6)) + "px";
+  const q = pop.querySelector(".ip-q");
+  q.oninput = () => { const v = q.value.trim().toLowerCase(); pop.querySelectorAll(".ip-i[data-l]").forEach((b) => b.hidden = !!v && !b.dataset.l.includes(v) && !b.dataset.k.includes(v)); };
+  pop.querySelectorAll(".ip-i").forEach((b) => b.onclick = () => { closeIconPicker(anchor); onPick(b.dataset.k || null); });
+  pop.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); closeIconPicker(anchor); } };
+  setTimeout(() => {
+    S.ipOutside = (e) => { if (!pop.contains(e.target) && e.target !== anchor) closeIconPicker(); };
+    document.addEventListener("pointerdown", S.ipOutside);
+  });
+  S.ipPop = pop;
+  q.focus();
+}
+/* «Cita con…» (2026-11-30): one field with the sentence already written («Cita con ») and the cursor at the end — finish
+   it, or rewrite it entirely; what is written is the task's title. Then to Hoy (or logged as done). */
+function fillRoutine(anchor, r, done) {
+  closeIconPicker();
+  const start = r.title.replace(/…$/, "").trimEnd() + " ";
+  const pop = el("form", "icon-pick fill-pick plate");
+  pop.setAttribute("autocomplete", "off");
+  pop.innerHTML = `<label class="lbl" for="fill-in">${done ? "¿Qué hiciste?" : "Completa la rutina"}</label>
+    <input class="field" id="fill-in" maxlength="120" value="${esc(start)}">
+    <p class="m-hint">Escribe el resto (por ejemplo «${esc(start)}Ana») o cambia el texto entero.</p>
+    ${done ? "" : `<label class="te-f"><span>¿A qué hora? <span class="opt">(opcional)</span></span><input type="time" class="field fp-at"></label>`}
+    <div class="fp-row"><button class="key sm go" type="submit">${done ? "Ya lo hice" : "Añadir a Hoy toca"}</button><button type="button" class="lnk fp-x">Cancelar</button></div>`;
+  placePop(pop, anchor, 320);
+  const inp = pop.querySelector("input");
+  pop.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = inp.value.trim();
+    if (!v || v === start.trim()) { inp.focus(); return toast("Complétala primero"); }
+    const atI = pop.querySelector(".fp-at");
+    closeIconPicker(anchor);
+    routine(r.key, done, v, true, atI && atI.value ? atI.value : null);
+  };
+  pop.querySelector(".fp-x").onclick = () => closeIconPicker(anchor);
+  pop.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); closeIconPicker(anchor); } };
+  inp.focus();
+  inp.setSelectionRange(inp.value.length, inp.value.length);
+}
+/* Editing a task already in Hoy (2026-11-30, «¿cómo se edita una tarea?»): name, project and time in one small form.
+   Opened by clicking the task's name, its project / «Tarea suelta» line, or ✎. A project task is the project's own
+   unit: renaming it renames it there, another project moves it. */
+const timeText = (t) => (t.at ? "🕒 " + hm(t.at) + (t.until ? "–" + hm(t.until) : "") : "");
+function openTaskEditor(anchor, t, focusOn = "title") {
+  closeIconPicker();
+  const unit = !!t.work_unit_id, list = projectChoices();
+  const opts = (unit ? "" : `<option value="">Sin proyecto (tarea suelta)</option>`) +
+    list.map((p) => `<option value="${p.id}"${p.id === t.project_id ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+  const pop = el("form", "icon-pick task-edit plate");
+  pop.setAttribute("autocomplete", "off");
+  pop.setAttribute("aria-label", "Editar tarea");
+  pop.innerHTML = `<div class="lbl">Editar tarea</div>
+    <label class="te-f">Nombre<textarea class="field te-title" rows="2" maxlength="300">${esc(t.title)}</textarea></label>
+    <label class="te-f">Proyecto<select class="sel te-proj">${opts}</select></label>
+    ${unit ? `<p class="m-hint">Es una tarea de su proyecto: el nombre cambia también allí y, si eliges otro proyecto, se mueve.</p>` : ""}
+    <div class="te-row"><label class="te-f"><span>Hora <span class="opt">(opcional)</span></span><input type="time" class="field te-at" value="${esc(t.at || "")}"></label>
+      <label class="te-f"><span>Hasta <span class="opt">(opcional)</span></span><input type="time" class="field te-until" value="${esc(t.until || "")}"></label></div>
+    <div class="fp-row"><button class="key sm go" type="submit">Guardar</button><button type="button" class="lnk te-x">Cancelar</button></div>`;
+  placePop(pop, anchor, 360);
+  const title = pop.querySelector(".te-title"), proj = pop.querySelector(".te-proj"), at = pop.querySelector(".te-at"), until = pop.querySelector(".te-until");
+  title.onkeydown = (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); pop.requestSubmit(); } };
+  pop.onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { task_id: t.id };
+    const v = title.value.trim();
+    if (!v) return title.focus();
+    if (v !== t.title) body.title = v;
+    const pid = proj.value ? +proj.value : null;
+    if (pid !== (t.project_id || null)) body.project_id = pid;
+    if ((at.value || null) !== (t.at || null) || (until.value || null) !== (t.until || null)) { body.at = at.value || null; body.until = until.value || null; }
+    if (Object.keys(body).length === 1) return closeIconPicker(anchor);
+    try { S.st = await api("edit_task", body); } catch (err) { return toast(err.message); }
+    closeIconPicker();
+    toast("Tarea actualizada");
+    render();
+  };
+  pop.querySelector(".te-x").onclick = () => closeIconPicker(anchor);
+  pop.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); closeIconPicker(anchor); } };
+  const f = focusOn === "project" ? proj : focusOn === "time" ? at : title;
+  f.focus();
+  if (f === title) title.setSelectionRange(title.value.length, title.value.length);
+}
+/* The time of a routine: from (and optionally until); «Quitar hora» takes it away. */
+function openTimePicker(anchor, r, onSave) {
+  closeIconPicker();
+  const pop = el("form", "icon-pick time-pick plate");
+  pop.innerHTML = `<div class="lbl">Hora de «${esc(r.title)}»</div>
+    <div class="tp-row"><label>Desde <input type="time" class="field tp-at" value="${esc(r.at || "")}" required></label>
+      <label>Hasta <input type="time" class="field tp-until" value="${esc(r.until || "")}"></label></div>
+    <div class="tp-hint">Mientras sea esa hora, su icono sale en el reloj. Sin «hasta», durante una hora.</div>
+    <div class="tp-row"><button class="key sm go" type="submit">Guardar</button>${r.at ? '<button type="button" class="key sm ghost tp-x">Quitar hora</button>' : ""}</div>`;
+  placePop(pop, anchor, 300);
+  pop.onsubmit = (e) => { e.preventDefault(); const at = pop.querySelector(".tp-at").value, until = pop.querySelector(".tp-until").value; if (!at) return; closeIconPicker(anchor); onSave(at, until || null); };
+  const x = pop.querySelector(".tp-x");
+  if (x) x.onclick = () => { closeIconPicker(anchor); onSave(null, null); };
+  pop.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); closeIconPicker(anchor); } };
+  pop.querySelector(".tp-at").focus();
+}
+function placePop(pop, anchor, width) {
+  document.body.append(pop);
+  const r = anchor.getBoundingClientRect(), w = Math.min(width, innerWidth - 16);
+  pop.style.width = w + "px";
+  pop.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+  const h = pop.offsetHeight;
+  pop.style.top = (r.bottom + 6 + h < innerHeight - 8 ? r.bottom + 6 : Math.max(8, r.top - h - 6)) + "px";
+  setTimeout(() => {
+    S.ipOutside = (e) => { if (!pop.contains(e.target) && e.target !== anchor) closeIconPicker(); };
+    document.addEventListener("pointerdown", S.ipOutside);
+  });
+  S.ipPop = pop;
+}
+function closeIconPicker(back) {
+  if (S.ipPop) { S.ipPop.remove(); S.ipPop = null; }
+  if (S.ipOutside) { document.removeEventListener("pointerdown", S.ipOutside); S.ipOutside = null; }
+  if (back && back.focus) back.focus();
+}
+/* Routine icons: simple line drawings in the current colour (both themes). */
+const ICON = {
+  ducha: `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 28V9a5 5 0 0 1 5-5h1a5 5 0 0 1 5 5"/><path d="M11 13h12a6 6 0 0 0-12 0z"/><path d="M13 17v2M17 17v3M21 17v2M15 22v2M19 22v2M13 25v1M21 24v2"/></svg>`,
+  cafe: `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 13h16v7a7 7 0 0 1-7 7h-2a7 7 0 0 1-7-7z"/><path d="M22 15h2a3 3 0 0 1 0 6h-2"/><path d="M11 9c0-2 2-2 2-4M16 9c0-2 2-2 2-4"/><path d="M5 29h19"/></svg>`,
+  perro: `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.5 8.5C7 8 5 11 5 15.5c0 3 1.5 4.5 3.5 3.5l2-3.5"/><path d="M21.5 8.5C25 8 27 11 27 15.5c0 3-1.5 4.5-3.5 3.5l-2-3.5"/><path d="M10.5 8.5C11.5 6 13.5 5 16 5s4.5 1 5.5 3.5c.8 2.2 1 5 1 8 0 5-2.8 9.5-6.5 9.5s-6.5-4.5-6.5-9.5c0-3 .2-5.8 1-8z"/><circle cx="13" cy="13.5" r="1.1" fill="currentColor" stroke="none"/><circle cx="19" cy="13.5" r="1.1" fill="currentColor" stroke="none"/><path d="M14.3 18.2h3.4L16 20z" fill="currentColor"/><path d="M16 20v1.6m0 0c-.8.9-2 .9-2.6.2m2.6-.2c.8.9 2 .9 2.6.2"/></svg>`,
+  plantas: `<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 19h14l-2 9H11z"/><path d="M16 19v-7"/><path d="M16 13c-1-4-4-6-8-6 0 4 3 7 8 6z"/><path d="M16 12c1-4 4-6 8-6 0 4-3 7-8 6z"/><path d="M27 15l-1 2m-2-3-1 2"/></svg>`,
+};
+const wait = (ms) => new Promise((r) => setTimeout(r, S.rm ? 0 : ms));
+
+/* ---------- clock (a clock, not a timer: it records nothing) ---------- */
+const Clock = (() => {
+  let node, hh, mm, ss, ap, sweep, date, now, timer = 0, day = null, nowKey = "";
+  const pad = (n) => String(n).padStart(2, "0");
+  function build() {
+    node = el("div", "clockw");
+    node.setAttribute("role", "timer");
+    node.setAttribute("aria-live", "off");
+    node.innerHTML = `<button type="button" class="ck-time"><span class="hh"></span><span class="sep">:</span><span class="mm"></span><span class="sep s">:</span><span class="ss"></span><span class="ap"></span></button>
+      <div class="ck-sweep"><i></i></div><div class="ck-date"></div><div class="ck-now" aria-live="polite"></div>`;
+    [hh, mm, ss, ap] = ["hh", "mm", "ss", "ap"].map((c) => node.querySelector("." + c));
+    const btn = node.querySelector(".ck-time");
+    const label = () => { btn.title = H12 ? "Pasar a 24 horas" : "Pasar a AM/PM"; btn.setAttribute("aria-label", "Hora actual. " + btn.title); };
+    label();
+    btn.onclick = () => {
+      H12 = !H12;
+      try { localStorage.setItem("barrerapp.reloj", H12 ? "12" : "24"); } catch (e) { /* only this session */ }
+      label(); nowKey = ""; paint();
+      if (S.st) render();                              // the times of tasks and routines follow
+    };
+    sweep = node.querySelector(".ck-sweep i");
+    date = node.querySelector(".ck-date");
+    now = node.querySelector(".ck-now");
+  }
+  /* Routines with a time: while it is that time (until its end, or for an hour), their icon shows on the clock. */
+  function nowRoutines(d) {
+    const m = d.getHours() * 60 + d.getMinutes(), mins = (t) => +t.slice(0, 2) * 60 + +t.slice(3, 5);
+    const live = (x) => x.at && m >= mins(x.at) && m < (x.until ? mins(x.until) : mins(x.at) + 60);
+    const rs = ((S.st && S.st.routines) || []).filter(live);
+    const ts = ((S.st && S.st.today) || []).filter(live).map((t) => {
+      const rk = isRoutine(t) ? t.label.slice(7) : null, rr = rk && [...(S.st.routine_catalog || [])].find((x) => x.key === rk);
+      const b = badgeOf(t);
+      return { key: "t" + t.id, title: t.title, at: t.at, until: t.until,
+               icon: rr ? rr.icon || rk : b && String(b).startsWith("ico:") ? String(b).slice(4) : "calendar-clock" };
+    });
+    return [...rs, ...ts.filter((x) => !rs.some((r) => r.icon === x.icon))];
+  }
+  function paintNow(d) {
+    const list = nowRoutines(d), key = list.map((r) => r.key + r.icon + r.title).join("|");
+    if (key === nowKey) return;
+    nowKey = key;
+    now.innerHTML = list.map((r) => `<span class="ck-r" title="${esc(r.title)} · ${esc(hm(r.at))}${r.until ? "–" + esc(hm(r.until)) : ""}">${iconOf(r.icon || r.key, 22)}<span class="sr">${esc(r.title)}</span></span>`).join("");
+    now.hidden = !list.length;
+  }
+  function paint() {
+    const d = new Date();
+    hh.textContent = H12 ? String(h12(d.getHours())) : pad(d.getHours()); ap.textContent = H12 ? ampm(d.getHours()) : ""; mm.textContent = pad(d.getMinutes()); ss.textContent = pad(d.getSeconds());
+    sweep.style.transform = `scaleX(${(d.getSeconds() + 1) / 60})`;
+    paintNow(d);
+    const key = d.toDateString();
+    if (key !== day) {
+      const first = day === null;
+      day = key;
+      date.textContent = d.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" });
+      node.setAttribute("aria-label", "Hora local");
+      if (!first && S.st) api("state").then((st) => { S.st = st; S.dayClosed = false; render(); });   // a new day: Hoy rolls over
+    }
+  }
+  function run() {
+    clearTimeout(timer);
+    timer = 0;
+    if (document.hidden || !node) return;          // minimised: no work at all
+    paint();
+    timer = setTimeout(run, 1000 - (Date.now() % 1000) + 8);
+  }
+  document.addEventListener("visibilitychange", run);
+  return { node() { if (!node) build(); return node; }, start: run, refresh() { nowKey = "?"; if (node) paintNow(new Date()); } };
+})();
+
+/* ---------- render ---------- */
+function render() {
+  if (Clock.refresh) Clock.refresh();
+  renderFocus(); renderNext(); renderAddProjects(); renderLedger(); renderDay(); renderBacklog();
+  if (S.mode === "proyectos") renderPV();
+  if (S.drawer) renderDrawer();
+  S.fresh = {};
+}
+
+function segs(total, on, cur, fillIdx) {
+  const n = Math.min(total, 24);
+  let h = "";
+  for (let i = 0; i < n; i++) h += `<i class="${i < on ? "on" : ""}${i === cur ? " now" : ""}${i === fillIdx ? " fill" : ""}"></i>`;
+  return `<span class="segs">${h}</span>`;
+}
+
+function renderFocus() {
+  const box = $("#focus");
+  const st = S.st, t = st.today[0];
+  // half-typed subtasks survive a redraw (checking a subtask in the other lane, a completed task…)
+  const drafts = {}, act = document.activeElement;
+  box.querySelectorAll(".lane .sb-in").forEach((i) => { if (i.value) drafts[i.closest(".lane").dataset.tid] = i.value; });
+  const typing = act && act.classList.contains("sb-in") && box.contains(act) ? act.closest(".lane").dataset.tid : null;
+  box.innerHTML = "";
+  const clock = Clock.node();
+  if (!t) {
+    if (st.stats.done > 0 && (S.dayClosed || !st.proposals.length)) {
+      const c = el("section", "plate focus clear", `<div class="f-main"><div class="f-head"><span class="chip k">Hoy toca</span><span class="f-ctx">${st.stats.done} resuelta${st.stats.done === 1 ? "" : "s"}</span></div>
+        <h1 class="f-title">${S.dayClosed ? "Día cerrado." : "Día despejado."}</h1>
+        <div class="mute">${S.dayClosed ? "Mañana empieza en blanco." : "Puedes añadir algo más o terminar aquí."}</div></div>`);
+      c.append(clock);
+      box.append(c);
+      return;
+    }
+    const e = el("section", "plate focus empty");
+    const main = el("div", "f-main", `<div class="f-head"><span class="chip k">Hoy toca</span><span class="f-ctx">${st.stats.done ? st.stats.done + " resuelta" + (st.stats.done === 1 ? "" : "s") + " ya" : "nada elegido todavía"}</span></div>
+      <h1 class="f-title">¿Qué quieres resolver ahora?</h1>
+      <div class="mute">${st.proposals.length ? W("Unidades abiertas de tus proyectos. Una basta para empezar.", "Tareas de tus proyectos. Elige una para empezar.")
+        : W("Escribe abajo una tarea o elige una unidad en Mis proyectos.", "Escribe abajo lo que quieres hacer hoy y pulsa Intro. Para algo más grande, crea un proyecto en «Mis proyectos».")}</div>`);
+    e.append(main, clock);
+    if (st.proposals.length) {
+      const g = el("div", "props");
+      st.proposals.forEach((p, i) => {
+        const r = relOf(p.project_id);
+        const c = el("article", "prop", `<div class="lbl">${p.state === "in_progress" ? "En curso" : "Comprometida"}</div>
+          <div class="p-t">${esc(p.title)}</div>
+          <div class="p-p">${embEl(r ? r.badge : null, 18)}<span title="${esc(p.project_name)}">${esc(p.project_name)}</span></div>`);
+        const b = el("button", "key go sm", `Hacer hoy <kbd>${i + 1}</kbd>`);
+        b.onclick = () => doToday(p.id, b);
+        b.dataset.prop = i + 1;
+        c.append(b);
+        g.append(c);
+      });
+      e.append(g);
+    }
+    box.append(e);
+    return;
+  }
+  const par = parTask();
+  const f = el("section", "plate focus" + (par ? " two" : ""));
+  const main = el("div", "f-main");
+  main.append(lane(t, "a", !!par));
+  if (par) main.append(lane(par, "b", true));
+  f.append(main, clock);
+  box.append(f);
+  for (const [tid, v] of Object.entries(drafts)) { const i = box.querySelector(`.lane[data-tid="${tid}"] .sb-in`); if (i) i.value = v; }
+  const want = S.subFocus || typing;
+  if (want) { const i = box.querySelector(`.lane[data-tid="${want}"] .sb-in`); if (i) i.focus(); }
+  S.subFocus = null;
+}
+
+/* «Ahora» can hold two tasks at once (owner's request 2026-11-25: one runs in Claude or Codex while he does the
+   other). Lane a is the first of the list; lane b is the one chosen «A la vez». Each lane has its own subtasks. */
+function parTask() { const st = S.st; return st.parallel ? st.today.find((x) => x.id === st.parallel) || null : null; }
+function restTasks() { const st = S.st; return st.today.slice(1).filter((x) => x.id !== st.parallel); }
+
+function lane(t, kind, two) {
+  const n = t.title.length;
+  let size = n <= 34 ? "xl" : n <= 70 ? "l" : n <= 120 ? "m" : "s";
+  if (two) size = kind === "a" ? (size === "xl" ? "l" : size) : (n <= 70 ? "m" : "s");
+  const L = el("div", "lane " + kind);
+  L.dataset.tid = t.id;
+  let units = "";
+  if (kind === "a" && t.work_unit_id && t.project_scope) {
+    units = `<div class="f-units">${segs(t.project_scope, t.project_resolved, t.project_resolved)}<span class="lbl">${W("Unidad", "Tarea")} ${t.project_resolved + 1} de ${t.project_scope} ${W("del alcance", "del proyecto")}</span></div>`;
+  }
+  const chip = kind === "a" ? `<span class="chip k">Ahora</span>` : `<span class="chip k par">A la vez</span>`;
+  L.innerHTML = `<div class="f-head">${chip}<span class="f-ctx">${t.work_unit_id ? W("Unidad · " + (ST_LABEL[t.work_unit_state] || ""), "Tarea de proyecto") : ""}</span></div>
+    <h1 class="f-title ${size}" title="${esc(t.title)}">${esc(t.title)}</h1>
+    <div class="f-proj"><button type="button" class="tp-btn" title="Cambiar el proyecto de la tarea">${ctxLine(t, kind === "a" ? 22 : 18)}<span class="tp-car" aria-hidden="true">▾</span></button>${t.at ? `<span class="r-at">${esc(timeText(t))}</span>` : ""}</div>${units}`;
+  L.querySelector(".f-proj .tp-btn").onclick = (e) => openTaskEditor(e.currentTarget, t, "project");
+  L.append(subsBlock(t));
+  const acts = el("div", "f-actions");
+  const done = el("button", "key go " + (kind === "a" ? "big" : ""), `<span class="check"></span> Completar${kind === "a" ? " <kbd>Ctrl ⏎</kbd>" : ""}`);
+  done.onclick = () => complete(t.id, L, done);
+  acts.append(done);
+  if (kind === "a" && restTasks().length) { const later = el("button", "key", "Después"); later.title = "Pasa a la siguiente; esta queda en la lista"; later.onclick = () => later_(t.id); acts.append(later); }
+  if (!(t.subtasks || []).length && !(S.subOpen && S.subOpen[t.id])) {
+    const sb = el("button", "key ghost sb-open", "+ Subtareas");
+    sb.title = "Partirla en pasos (por ejemplo: QA con GPT → ajustes en Claude → responsive)";
+    sb.onclick = () => { S.subOpen = { ...(S.subOpen || {}), [t.id]: true }; S.subFocus = t.id; renderFocus(); };
+    acts.append(sb);
+  }
+  const edit = el("button", "f-del f-edit", "✎ Editar");
+  edit.title = "Cambiar nombre, proyecto u hora";
+  edit.onclick = (e) => openTaskEditor(e.currentTarget, t, "title");
+  acts.append(edit);
+  if (kind === "b") {
+    const back = el("button", "f-del", "Volver a la lista");
+    back.title = "Deja de trabajarla a la vez; sigue en Hoy toca";
+    back.onclick = () => setParallel(null);
+    acts.append(back);
+  } else {
+    const rm = el("button", "f-del", t.work_unit_id ? "Quitar de Hoy toca" : "Eliminar");
+    rm.title = t.work_unit_id ? "La unidad sigue en su proyecto" : "Borra esta tarea suelta de Hoy toca";
+    rm.onclick = () => remove(t.id);
+    acts.append(rm);
+  }
+  L.append(acts);
+  return L;
+}
+
+/* Subtasks: a short checklist inside the task in «Ahora». Saved at once; a unit's subtasks stay with the unit. */
+function subsBlock(t) {
+  const subs = t.subtasks || [], open = subs.length || (S.subOpen && S.subOpen[t.id]);
+  const box = el("div", "subs");
+  if (!open) { box.hidden = true; return box; }
+  const nd = subs.filter((x) => x.status === "done").length;
+  box.innerHTML = `<div class="sb-h"><span class="lbl">Subtareas${subs.length ? ` · ${nd}/${subs.length}` : ""}</span>${subs.length ? `<span class="sb-bar"><i style="width:${Math.round(100 * nd / subs.length)}%"></i></span>` : ""}</div>`;
+  const ul = el("ul", "sb-list");
+  for (const s of subs) {
+    const li = el("li", "sb" + (s.status === "done" ? " done" : "") + (S.fresh.sub === s.id ? " fresh" : ""), `<button class="sb-ck" aria-label="${s.status === "done" ? "Desmarcar" : "Marcar hecha"}: ${esc(s.title)}">${s.status === "done" ? CK : ""}</button><span class="sb-t">${esc(s.title)}</span><button class="sb-x" title="Quitar subtarea" aria-label="Quitar ${esc(s.title)}">×</button>`);
+    li.querySelector(".sb-ck").onclick = () => subSet(s.id, s.status === "done" ? "open" : "done");
+    li.querySelector(".sb-x").onclick = () => subSet(s.id, "deleted");
+    ul.append(li);
+  }
+  box.append(ul);
+  const f = el("form", "sb-add", `<span class="sb-plus" aria-hidden="true">+</span><input class="sb-in" placeholder="${subs.length ? "Otra subtarea…" : "Primera subtarea… (Enter para añadir)"}" aria-label="Nueva subtarea de ${esc(t.title)}" autocomplete="off">`);
+  f.onsubmit = async (e) => {
+    e.preventDefault();
+    const v = f.querySelector(".sb-in").value.trim();
+    if (!v) return;
+    try { S.st = await api("sub_add", { task_id: t.id, title: v }); } catch (err) { return toast("No se pudo añadir: " + err.message); }
+    f.querySelector(".sb-in").value = "";
+    S.subFocus = t.id;
+    renderFocus(); renderNext();
+  };
+  f.querySelector(".sb-in").onkeydown = (e) => { if (e.key === "Escape" && !subs.length) { S.subOpen[t.id] = false; renderFocus(); } };
+  box.append(f);
+  return box;
+}
+
+async function subSet(id, status) {
+  try { S.st = await api("sub_set", { id, status }); } catch (err) { return toast("No se pudo: " + err.message); }
+  S.fresh = { sub: status === "done" ? id : null };
+  renderFocus(); renderNext();
+  S.fresh = {};
+}
+
+async function setParallel(tid) {
+  try { S.st = await api("parallel", { task_id: tid }); } catch (err) { return toast(err.message); }
+  toast(tid ? "Ahora llevas dos a la vez" : "De vuelta a la lista");
+  render();
+}
+
+function renderNext() {
+  const box = $("#next");
+  const rest = restTasks();
+  box.innerHTML = "";
+  if (!rest.length) return;
+  const wrap = el("section", "next");
+  wrap.append(el("div", "next-head", `<span class="lbl">Después · ${rest.length}</span><span class="lbl hint">${rest.length > 1 ? "arrastra para ordenar · " : ""}el cuadro completa</span>`));
+  for (const t of rest) {
+    const r = el("div", "row");
+    r.dataset.tid = t.id;
+    r.title = "Arrastra arriba o abajo para ordenar · sobre «Ahora» para empezarla (Alt ↑/↓ con el teclado)";
+    r.onkeydown = (e) => {
+      if (!e.altKey || !["ArrowUp", "ArrowDown"].includes(e.key)) return;
+      e.preventDefault();
+      const ids = restTasks().map((x) => x.id), i = ids.indexOf(t.id), j = i + (e.key === "ArrowUp" ? -1 : 1);
+      if (j < 0) return focus_(t.id);
+      if (j >= ids.length) return;
+      ids.splice(i, 1); ids.splice(j, 0, t.id);
+      saveOrder(ids, t.id, true);
+    };
+    const tick = el("button", "tick", "");
+    tick.setAttribute("aria-label", "Completar " + t.title);
+    tick.onclick = () => complete(t.id, r, tick);
+    const subs = t.subtasks || [], nd = subs.filter((x) => x.status === "done").length;
+    const sc = subs.length ? `<span class="r-subs" title="Subtareas hechas">☰ ${nd}/${subs.length}</span>` : "";
+    const info = el("div", "t", `<button type="button" class="tt te-open" title="Editar la tarea">${esc(t.title)}</button>
+      <div class="tp"><button type="button" class="tp-btn" title="Cambiar el proyecto de la tarea">${ctxLine(t, 14)}<span class="tp-car" aria-hidden="true">▾</span></button>${t.at ? `<span class="r-at">${esc(timeText(t))}</span>` : ""}${sc}</div>`);
+    info.querySelector(".te-open").onclick = (e) => openTaskEditor(e.currentTarget, t, "title");
+    info.querySelector(".tp-btn").onclick = (e) => openTaskEditor(e.currentTarget, t, "project");
+    const acts = el("div", "acts");
+    const now = el("button", "key sm ghost", "Empezar"); now.onclick = () => focus_(t.id);
+    now.title = "Pasa a «Ahora» en lugar de la actual";
+    const both = el("button", "key sm ghost", "A la vez"); both.onclick = () => setParallel(t.id);
+    both.title = "Trabájala a la vez que la de «Ahora» (por ejemplo mientras Claude o Codex terminan la otra)";
+    const rm = el("button", "key sm ghost", t.work_unit_id ? "Quitar" : "Eliminar"); rm.onclick = () => remove(t.id);
+    const ed = el("button", "key sm ghost r-edit", "✎"); ed.title = "Editar nombre, proyecto u hora"; ed.setAttribute("aria-label", "Editar " + t.title);
+    ed.onclick = (e) => openTaskEditor(e.currentTarget, t, "title");
+    acts.append(ed, now, both, rm);
+    r.append(el("span", "r-grip", ""), tick, info, acts);
+    wrap.append(r);
+  }
+  box.append(wrap);
+  if (rest.length) sortRows(wrap);
+  if (S.fresh.moved) {
+    const m = wrap.querySelector(`.row[data-tid="${S.fresh.moved}"]`);
+    if (m) { m.classList.add("moved"); if (S.fresh.kbd) m.querySelector(".tick").focus({ preventScroll: true }); }
+  }
+}
+
+/* Order «Después» by dragging (owner's request 2026-11-25). Pointer-based, not HTML drag-and-drop: that one belongs
+   to the backlog → Hoy drop. A row follows the pointer, the others make room; dropping it on the «Ahora» card starts
+   it now. Nothing is saved until the drop; the order lives in tasks.position. */
+function sortRows(wrap) {
+  wrap.addEventListener("pointerdown", (e) => {
+    const row = e.target.closest(".row");
+    if (!row || e.button !== 0 || e.target.closest("button, a, input, select")) return;
+    const rows = [...wrap.querySelectorAll(".row")], idx = rows.indexOf(row);
+    const y0 = e.clientY, mids = rows.map((r) => { const b = r.getBoundingClientRect(); return b.top + b.height / 2; });
+    const h = row.getBoundingClientRect().height, card = document.querySelector("#focus .focus");
+    let on = false, to = idx, onFocus = false;
+    const move = (ev) => {
+      const dy = ev.clientY - y0;
+      if (!on) {
+        if (Math.abs(dy) < 5) return;
+        on = true;
+        try { row.setPointerCapture(e.pointerId); } catch (_) { /* moves are followed on document anyway */ }
+        row.classList.add("lift");
+        wrap.classList.add("sorting");
+        document.body.classList.add("sorting");
+      }
+      row.style.transform = `translateY(${dy}px)`;
+      const fb = card && card.getBoundingClientRect();
+      onFocus = !!fb && ev.clientY < fb.bottom && ev.clientY > fb.top;
+      if (card) card.classList.toggle("drop-focus", onFocus);
+      const c = mids[idx] + dy;
+      to = onFocus ? 0 : rows.reduce((n, r, k) => n + (k !== idx && mids[k] < c ? 1 : 0), 0);
+      rows.forEach((r, k) => {
+        if (k === idx) return;
+        r.style.transform = idx < k && k <= to ? `translateY(${-h}px)` : to <= k && k < idx ? `translateY(${h}px)` : "";
+      });
+    };
+    const up = () => {
+      document.removeEventListener("pointermove", move);
+      document.removeEventListener("pointerup", up);
+      document.removeEventListener("pointercancel", up);
+      if (!on) return;
+      rows.forEach((r) => { r.style.transform = ""; });
+      row.classList.remove("lift");
+      wrap.classList.remove("sorting");
+      document.body.classList.remove("sorting");
+      if (card) card.classList.remove("drop-focus");
+      const tid = +row.dataset.tid;
+      if (onFocus) return focus_(tid);
+      if (to === idx) return;
+      const ids = rows.map((r) => +r.dataset.tid);
+      ids.splice(idx, 1);
+      ids.splice(to, 0, tid);
+      saveOrder(ids, tid);
+    };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+    document.addEventListener("pointercancel", up);
+  });
+}
+
+async function saveOrder(restIds, moved, kbd) {
+  const par = parTask(), top = [S.st.today[0], ...(par ? [par] : [])], byId = Object.fromEntries(S.st.today.map((t) => [t.id, t]));
+  const prev = S.st, order = [...top.map((t) => t.id), ...restIds];
+  S.st = { ...S.st, today: order.map((i) => byId[i]).filter(Boolean) };   // move at once, then save
+  S.fresh = { moved, kbd };
+  render();
+  try { S.st = await api("reorder", { ids: order }); }
+  catch (err) { S.st = prev; render(); return toast("No se pudo guardar el orden: " + err.message); }
+  const same = S.st.today.map((t) => t.id).join() === order.join();
+  if (!same) render();   // only redraw if the saved order differs from what is already on screen
+}
+
+function projectChoices() {
+  const pool = [...S.st.projects, ...S.st.others.filter((o) => !S.st.projects.some((p) => p.id === o.id))];
+  return S.st.rel ? pool.filter((p) => { const r = relOf(p.id); return r && (SIMPLE || !r.is_mother); }).sort((a, b) => a.name.localeCompare(b.name, "es")) : S.st.projects;
+}
+function renderAddProjects() {
+  const sel = $("#add-project"), cur = sel.value;
+  const list = projectChoices();
+  sel.innerHTML = `<option value="">Sin proyecto</option>` + list.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
+  sel.value = list.some((p) => String(p.id) === cur) ? cur : "";
+  addSummary();
+}
+function addSummary() {
+  const p = $("#add-project"), l = $("#add-label"), b = $("#add-more");
+  const pick = p.value ? p.options[p.selectedIndex].text : l.value || "";
+  b.textContent = pick || "Asignar";
+  b.classList.toggle("set", !!pick);
+  b.title = pick ? `Se asignará a ${pick} (clic para cambiar)` : W("Asignarla a un proyecto o institución (opcional)", "Asignarla a un proyecto (opcional)");
+}
+
+function renderLedger() {
+  const box = $("#ledger"), done = [...S.st.done].sort((a, b) => (a.closed_at || 0) - (b.closed_at || 0));
+  const units = done.filter((t) => t.work_unit_id).length;
+  const tab = $("#done-tab");
+  tab.innerHTML = `<span class="dt-ok">${CK}</span><span>Hecho hoy</span><b class="dt-n${S.fresh.done ? " bump" : ""}">${done.length}</b><span class="dt-car" aria-hidden="true">${S.ledgerOpen ? "▴" : "▾"}</span>`;
+  tab.classList.toggle("empty", !done.length);
+  tab.setAttribute("aria-expanded", S.ledgerOpen ? "true" : "false");
+  box.hidden = !S.ledgerOpen;
+  if (!S.ledgerOpen) { box.innerHTML = ""; return; }
+  box.innerHTML = units ? `<div class="lh"><span class="lbl">${units} de proyecto</span></div>` : "";
+  if (!done.length) { box.append(el("div", "led-empty", "Lo que completes hoy queda aquí, con su hora.")); return; }
+  for (const t of done) {
+    const fresh = S.fresh.done === t.id;
+    box.append(el("div", "led" + (fresh ? " fresh" : ""), `<span class="tm">${hhmm(t.closed_at)}</span><span class="ok">${CK}</span><span class="tt">${esc(t.title)}</span><span class="pj">${t.project_id || t.label ? ctxLine(t, 14) : ""}</span>`));
+  }
+}
+
+function renderDay() {
+  const st = S.st, done = st.stats.done, pend = st.stats.pending, total = done + pend;
+  const msg = total === 0 ? "Elige algo para empezar" : pend === 0 ? (S.dayClosed ? "Día cerrado" : "Día despejado") : pend === 1 ? "Queda 1 para despejar el día" : `Quedan ${pend}`;
+  let cells = "";
+  for (let i = 0; i < Math.max(total, 1); i++) cells += `<i class="${i < done ? "on" : ""}${S.fresh.cell && i === done - 1 ? " fresh" : ""}${i === done && pend ? " next" : ""}"></i>`;
+  const sub = [];
+  if (st.stats.units_done) sub.push(`${st.stats.units_done} ${st.stats.units_done === 1 ? W("es unidad", "es tarea") : W("son unidades", "son tareas")} de proyecto`);
+  if (st.stats.projects_advanced) sub.push(`${st.stats.projects_advanced} proyecto${st.stats.projects_advanced === 1 ? " avanzó" : "s avanzaron"}`);
+  $("#day").innerHTML = `<div class="d-top"><span class="lbl">Avance de hoy</span><span class="d-msg${pend === 0 && done ? " clear" : ""}">${msg}</span></div>
+    <div class="d-read"><span class="d-big${S.fresh.cell ? " bump" : ""}">${String(done).padStart(2, "0")}</span><span class="d-of">de ${total} elegida${total === 1 ? "" : "s"} · completada${done === 1 ? "" : "s"}</span></div>
+    <div class="d-cells" aria-hidden="true">${cells}</div>
+    ${sub.length ? `<div class="d-sub">De las completadas: ${sub.join(" · ")}</div>` : ""}
+    ${streakHtml(st.streak)}`;
+  $("#day").setAttribute("aria-label", `Hoy: ${done} de ${total} completadas. ${msg}${st.streak ? ". Racha: " + st.streak.days + " días" : ""}`);
+}
+
+/* Streak: days in a row with at least one completed task, read from history (nothing stored). The bump plays only
+   at the moment today joins the streak (first completion of the day), never on reload. */
+function streakHtml(k) {
+  if (!k) return "";
+  const lit = S.lastStreakToday === false && k.today;
+  S.lastStreakToday = k.today;
+  const names = ["L", "M", "X", "J", "V", "S", "D"], dow = (new Date().getDay() + 6) % 7;
+  const dots = k.week.map((on, i) => `<i class="${on ? "on" : ""}${i === 6 ? " td" : ""}${lit && i === 6 ? " fresh" : ""}" title="${names[(dow - 6 + i + 7) % 7]}"></i>`).join("");
+  const note = k.today ? (k.days === 1 ? "Empieza hoy" : `Hoy ya cuenta${k.best > k.days ? ` · récord ${k.best}` : k.days >= 2 ? " · tu mejor racha" : ""}`)
+    : k.days ? `1 tarea hoy la lleva a ${k.days + 1}` : "1 tarea hoy la empieza";
+  return `<div class="d-streak${k.today ? " live" : ""}"><span class="lbl">Racha</span>
+    <span class="ds-n${lit ? " bump" : ""}">${k.days}</span><span class="ds-u">día${k.days === 1 ? "" : "s"}</span>
+    <span class="ds-wk" aria-hidden="true">${dots}</span><span class="ds-note">${note}</span></div>`;
+}
+
+/* Backlog (owner's request 2026-11-23): what waits outside Hoy, always at hand. Routines first (one tap → Hoy, the
+   check → already done), then a quick capture into any branch, then the open units of each branch. Everything can be
+   dragged onto the left column (Hoy). Nothing here changes data until you tap or drop. */
+function branchList() {
+  const rel = (S.st && S.st.rel) || {};
+  return Object.entries(rel).filter(([, r]) => SIMPLE || !r.is_mother).map(([pid, r]) => ({ pid: +pid, ...r }));
+}
+
+/* «Mis rutinas» (2026-11-30, after a heuristic review of the old inline editor): a dialog with room to choose, rename,
+   time, re-icon and create routines. «En mi día» = the active ones (editable rows); «Para añadir» = the rest of the
+   list (one tap adds); «Crear una rutina» at the bottom. Every change is saved at once; Esc or «Listo» closes. */
+function openRoutines(opener) {
+  closeIconPicker();
+  if ($("#rt-modal")) return;
+  const back = el("div", "modal-back");
+  back.id = "rt-modal";
+  back.innerHTML = `<section class="modal plate" role="dialog" aria-modal="true" aria-labelledby="rtm-t">
+    <header class="m-h"><div><h2 id="rtm-t">Mis rutinas</h2><p class="m-sub">Lo que haces casi cada día. En Hoy toca, un toque las pasa a tu lista.</p></div>
+      <button type="button" class="m-x" aria-label="Cerrar">×</button></header>
+    <div class="m-b"></div>
+    <footer class="m-f"><span class="m-hint">Los cambios se guardan al momento.</span><button type="button" class="key go m-ok">Listo</button></footer></section>`;
+  document.body.append(back);
+  document.body.classList.add("modal-open");
+  const close = () => {
+    closeIconPicker();
+    back.remove();
+    document.body.classList.remove("modal-open");
+    S.rtm = null;
+    render();
+    const o = opener && document.contains(opener) ? opener : $(".rt-edit");
+    if (o) o.focus();
+  };
+  back.querySelector(".m-x").onclick = close;
+  back.querySelector(".m-ok").onclick = close;
+  back.addEventListener("pointerdown", (e) => { if (e.target === back) close(); });
+  back.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !S.ipPop) { e.preventDefault(); close(); }
+    if (e.key === "Tab") {                                   // keep the keyboard inside the dialog
+      const f = [...back.querySelectorAll("button, input, [tabindex='0']")].filter((x) => !x.disabled && x.offsetParent);
+      if (!f.length) return;
+      const i = f.indexOf(document.activeElement);
+      if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); }
+      else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+    }
+  });
+  S.rtm = { q: "", timeOpen: null, newIcon: null, fresh: null };
+  paintRoutines();
+  const q = $("#rtm-q");
+  if (q) q.focus();
+}
+const fmtTime = (r) => (r.at ? hm(r.at) + (r.until ? "–" + hm(r.until) : "") : "");
+function paintRoutines(focusSel) {
+  const body = $("#rt-modal .m-b");
+  if (!body) return;
+  const st = S.st, M = S.rtm, all = st.routine_catalog || [];
+  const q = M.q.trim().toLowerCase(), hit = (r) => !q || r.title.toLowerCase().includes(q);
+  const on = all.filter((r) => r.active), off = all.filter((r) => !r.active);
+  const onShown = on.filter(hit), offShown = off.filter(hit);
+  const scroll = body.scrollTop;
+  const row = (r) => `<li class="rtm-r${M.fresh === r.key ? " fresh" : ""}" data-k="${esc(r.key)}">
+      <button type="button" class="rtm-ic" title="Cambiar el icono" aria-label="Cambiar el icono de «${esc(r.title)}»">${iconOf(r.icon || r.key, 22)}</button>
+      <input class="rtm-name" value="${esc(r.title)}" maxlength="60" aria-label="Nombre de la rutina" title="Toca para cambiar el nombre">
+      <button type="button" class="rtm-time${r.at ? " set" : ""}" aria-expanded="${M.timeOpen === r.key}" title="${r.at ? "Cambiar la hora" : "Ponerle una hora: su icono saldrá en el reloj a esa hora"}">${r.at ? "🕒 " + esc(fmtTime(r)) : "+ Hora"}</button>
+      <button type="button" class="rtm-off" title="Quitar de mi día (sigue en la lista para volver a añadirla)">Quitar</button>
+      ${r.custom ? `<button type="button" class="rtm-del" title="Eliminar esta rutina tuya" aria-label="Eliminar «${esc(r.title)}»">Eliminar</button>` : `<span class="rtm-del-gap" aria-hidden="true"></span>`}
+      ${M.timeOpen === r.key ? `<form class="rtm-tedit" autocomplete="off">
+        <label>Desde <input type="time" class="field rtm-at" value="${esc(r.at || "")}" required></label>
+        <label><span>Hasta <span class="opt">(opcional)</span></span> <input type="time" class="field rtm-until" value="${esc(r.until || "")}"></label>
+        <button class="key sm go" type="submit">Guardar hora</button>${r.at ? '<button type="button" class="key sm ghost rtm-tx">Quitar hora</button>' : ""}
+        <button type="button" class="lnk rtm-tc">Cancelar</button>
+        <p class="m-hint">Mientras sea esa hora, su icono sale en el reloj de Hoy toca. Sin «hasta», durante una hora.</p></form>` : ""}</li>`;
+  body.innerHTML = `<div class="rtm-search"><input class="field" id="rtm-q" type="search" placeholder="Buscar: banco, cita, perro…" value="${esc(M.q)}" aria-label="Buscar rutina"></div>
+    <section class="rtm-sec"><h3 class="lbl">En mi día · ${on.length}</h3>
+      ${onShown.length ? `<ul class="rtm-list">${onShown.map(row).join("")}</ul>` : `<p class="m-empty">${on.length ? "Ninguna de tus rutinas coincide." : "Aún no tienes rutinas. Añade alguna de las de abajo o crea la tuya."}</p>`}
+      <p class="m-hint">Toca un nombre para cambiarlo. Si termina en «…» («Cita con…»), al usarla podrás completarlo.</p></section>
+    <section class="rtm-sec"><h3 class="lbl">Para añadir · ${off.length}</h3>
+      ${offShown.length ? `<div class="rtm-chips">${offShown.map((r) => `<button type="button" class="rtm-chip" data-k="${esc(r.key)}" title="Añadir «${esc(r.title)}» a mi día">
+        ${iconOf(r.icon || r.key, 20)}<span>${esc(r.title)}</span><b aria-hidden="true">+</b></button>`).join("")}</div>`
+      : `<p class="m-empty">${off.length ? "Nada coincide con la búsqueda." : "Ya tienes todas las de la lista."}</p>`}</section>
+    <section class="rtm-sec"><h3 class="lbl">Crear una rutina</h3>
+      <form class="rtm-new" autocomplete="off">
+        <button type="button" class="rtm-ic rtm-pick" title="Elegir icono" aria-label="Elegir icono">${iconOf(M.newIcon || "star", 22)}<span>Icono</span></button>
+        <input class="field rtm-nn" maxlength="60" placeholder="Nombre, p. ej. «Clase de inglés» o «Cita con…»" aria-label="Nombre de la nueva rutina" value="${esc(M.newName || "")}">
+        <label class="rtm-nt"><span>Hora <span class="opt">(opcional)</span></span><input type="time" class="field rtm-nat" value="${esc(M.newAt || "")}"></label>
+        <button class="key sm go" type="submit">Crear</button></form></section>`;
+  body.scrollTop = scroll;
+
+  const call = async (action, payload, msg, then) => {
+    try { S.st = await api(action, payload); } catch (e) { toast(e.message); return false; }
+    if (msg) toast(msg);
+    if (then) then();
+    render();                                 // the tiles behind follow
+    paintRoutines(focusAfter);
+    return true;
+  };
+  let focusAfter = null;
+  const qi = $("#rtm-q");
+  qi.oninput = () => { M.q = qi.value; paintRoutines("#rtm-q"); };
+  body.querySelectorAll(".rtm-r").forEach((li) => {
+    const k = li.dataset.k, r = all.find((x) => x.key === k), sel = (c) => `.rtm-r[data-k="${CSS.escape(k)}"] ${c}`;
+    const name = li.querySelector(".rtm-name");
+    const saveName = () => {
+      const v = name.value.trim();
+      if (!v) { name.value = r.title; return; }
+      if (v === r.title) return;
+      focusAfter = null;
+      call("routine_edit", { key: k, title: v }, "Nombre cambiado");
+    };
+    name.onkeydown = (e) => {
+      if (e.key === "Enter") { e.preventDefault(); name.blur(); }
+      if (e.key === "Escape") { e.stopPropagation(); name.value = r.title; name.blur(); }
+    };
+    name.onchange = saveName;
+    li.querySelector(".rtm-ic").onclick = (e) => openIconPicker(e.currentTarget, { current: r.icon, onPick: (ic) => {
+      if (ic) { focusAfter = sel(".rtm-ic"); call("routine_edit", { key: k, icon: ic }, "Icono cambiado"); } } });
+    li.querySelector(".rtm-time").onclick = () => { M.timeOpen = M.timeOpen === k ? null : k; paintRoutines(M.timeOpen ? sel(".rtm-at") : sel(".rtm-time")); };
+    li.querySelector(".rtm-off").onclick = () => { focusAfter = "#rtm-q"; call("routine_set", { key: k, on: false }, `«${r.title}» quitada de tu día`); };
+    const del = li.querySelector(".rtm-del");
+    if (del) del.onclick = () => {
+      if (!del.dataset.sure) { del.dataset.sure = "1"; del.textContent = "¿Seguro?"; del.classList.add("sure"); return; }
+      focusAfter = "#rtm-q";
+      call("routine_remove", { key: k }, "Rutina eliminada");
+    };
+    const tf = li.querySelector(".rtm-tedit");
+    if (tf) {
+      tf.onsubmit = (e) => {
+        e.preventDefault();
+        const at = tf.querySelector(".rtm-at").value, until = tf.querySelector(".rtm-until").value;
+        if (!at) return tf.querySelector(".rtm-at").focus();
+        focusAfter = sel(".rtm-time");
+        call("routine_time", { key: k, at, until: until || null }, `«${r.title}» a las ${at}${until ? "–" + until : ""}`, () => { M.timeOpen = null; });
+      };
+      const tx = tf.querySelector(".rtm-tx");
+      if (tx) tx.onclick = () => { focusAfter = sel(".rtm-time"); call("routine_time", { key: k, at: null, until: null }, "Hora quitada", () => { M.timeOpen = null; }); };
+      tf.querySelector(".rtm-tc").onclick = () => { M.timeOpen = null; paintRoutines(sel(".rtm-time")); };
+      tf.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); M.timeOpen = null; paintRoutines(sel(".rtm-time")); } };
+    }
+  });
+  body.querySelectorAll(".rtm-chip").forEach((b) => b.onclick = () => {
+    const k = b.dataset.k, r = all.find((x) => x.key === k);
+    focusAfter = `.rtm-r[data-k="${CSS.escape(k)}"] .rtm-name`;
+    call("routine_set", { key: k, on: true }, `«${r.title}» añadida a tu día`, () => { M.fresh = k; });
+  });
+  const nf = body.querySelector(".rtm-new"), nn = nf.querySelector(".rtm-nn"), nat = nf.querySelector(".rtm-nat");
+  nn.oninput = () => { M.newName = nn.value; };
+  nat.oninput = () => { M.newAt = nat.value; };
+  nf.querySelector(".rtm-pick").onclick = (e) => openIconPicker(e.currentTarget, { current: M.newIcon, onPick: (ic) => {
+    if (ic) { M.newIcon = ic; paintRoutines(".rtm-pick"); } } });
+  nf.onsubmit = (e) => {
+    e.preventDefault();
+    const title = nn.value.trim();
+    if (!title) return nn.focus();
+    focusAfter = ".rtm-nn";
+    call("routine_add", { title, icon: M.newIcon || "star", at: nat.value || null }, `Rutina «${title}» creada`, () => {
+      const made = (S.st.routine_catalog || []).find((x) => x.title === title);
+      M.fresh = made && made.key; M.newName = ""; M.newAt = ""; M.newIcon = null;
+    });
+  };
+  if (focusSel) { const f = $(focusSel); if (f) { f.focus(); if (f.id === "rtm-q") f.setSelectionRange(f.value.length, f.value.length); } }
+  if (M.fresh) { const fr = body.querySelector(`.rtm-r[data-k="${CSS.escape(M.fresh)}"]`); if (fr) fr.scrollIntoView({ block: "nearest" }); M.fresh = null; }
+}
+
+function renderBacklog() {
+  const box = $("#backlog"), st = S.st;
+  if (!box) return;
+  const keep = box.querySelector("#bl-title");
+  const draft = keep ? keep.value : "", hadFocus = keep && document.activeElement === keep;
+  box.innerHTML = `<div class="bl-h"><span class="lbl">${W("Backlog", "Pendientes")}</span><span class="bl-hint">Pulsa o arrastra a Hoy toca</span></div>`;
+
+  // 1 · routines (each person chooses which ones to keep and adds their own)
+  const has = (st.routines || []).length;
+  const rhead = el("div", "rt-head", `<span class="lbl">Rutinas</span><button type="button" class="key sm ghost rt-edit" aria-haspopup="dialog">${has ? "✎ Editar" : "+ Elegir rutinas"}</button>`);
+  rhead.querySelector(".rt-edit").onclick = (e) => openRoutines(e.currentTarget);
+  box.append(rhead);
+  if (!has) box.append(el("p", "rt-empty", "Elige las cosas que haces cada día (ducha, comer, ir al banco…) y pásalas a Hoy toca con un toque."));
+  const grid = el("div", "rt-grid");
+  for (const r of st.routines || []) {
+    const n = st.today.filter((t) => t.label === "rutina:" + r.key).length;
+    const d = st.done.filter((t) => t.label === "rutina:" + r.key).length;
+    const b = el("div", "rt" + (S.fresh.routine === r.key ? " fresh" : ""), `<button class="rt-go" title="Añadir «${esc(r.title)}» a Hoy toca"><span class="rt-ic">${routineIcon(r.key)}</span><span class="rt-t">${esc(r.title)}</span>${n ? `<span class="rt-c on">en Hoy toca</span>` : d ? `<span class="rt-c">${d}× hoy</span>` : ""}</button><button class="rt-done" title="Ya lo hice: registrarlo ahora" aria-label="Ya hice «${esc(r.title)}»">${CK}</button>`);
+    b.draggable = true;
+    b.dataset.drag = "r:" + r.key;
+    if (r.at) {                                      // short on the tile, complete in its tooltip
+      b.querySelector(".rt-go").insertAdjacentHTML("beforeend", `<span class="rt-at">🕒 ${esc(hm(r.at))}</span>`);
+      b.querySelector(".rt-go").title += ` · ${fmtTime(r)}`;
+    }
+    const ask = r.title.endsWith("…");                 // «Reunión con…»: who? before it goes to Hoy
+    b.querySelector(".rt-go").onclick = (e) => ask ? fillRoutine(e.currentTarget, r, false) : routine(r.key, false);
+    b.querySelector(".rt-done").onclick = (e) => { e.stopPropagation(); ask ? fillRoutine(e.currentTarget, r, true) : routine(r.key, true); };
+    grid.append(b);
+  }
+  box.append(grid);
+
+  // 2 · quick capture into a branch
+  const branches = branchList().sort((a, b) => a.mother_name.localeCompare(b.mother_name) || a.name.localeCompare(b.name));
+  const groups = {};
+  branches.forEach((b) => (groups[b.mother_name] = groups[b.mother_name] || []).push(b));
+  const opts = Object.entries(groups).map(([m, bs]) => `<optgroup label="${esc(m)}">${bs.map((b) => `<option value="${b.pid}">${esc(b.name)}</option>`).join("")}</optgroup>`).join("");
+  if (branches.length) {
+    const f = el("form", "bl-add", `<input id="bl-title" class="bl-in" placeholder="Anotar una tarea de un proyecto…" aria-label="Nueva tarea de proyecto" autocomplete="off">
+      <div class="bl-row"><select id="bl-branch" class="sel" aria-label="${W("Rama", "Proyecto")}">${opts}</select>
+      <button type="submit" class="key sm ghost" title="${W("Guardarla en el backlog de esa rama", "Guardarla en ese proyecto, para más adelante")}">Guardar</button>
+      <button type="button" class="key sm go" id="bl-today" title="${W("Guardarla y ponerla en Hoy toca", "Guardarla en ese proyecto y ponerla en Hoy toca")}">Hoy</button></div>`);
+    box.append(f);
+    const sel = f.querySelector("#bl-branch");
+    // default branch: the last one used, else the project of the task in focus, else the busiest branch
+    const has = (v) => v && [...sel.options].some((o) => o.value === String(v));
+    const focusPid = st.today[0] && st.today[0].project_id;
+    const busiest = Object.entries((st.backlog || []).reduce((a, u) => (a[u.project_id] = (a[u.project_id] || 0) + 1, a), {}))
+      .filter(([pid]) => has(pid)).sort((a, b) => b[1] - a[1])[0];
+    const pick = [S.blBranch, focusPid, busiest && busiest[0]].find(has);
+    if (pick) sel.value = String(pick);
+    sel.onchange = () => { S.blBranch = sel.value; };
+    f.querySelector("#bl-title").value = draft;
+    if (hadFocus) f.querySelector("#bl-title").focus();
+    const save = async (today) => {
+      const title = f.querySelector("#bl-title").value.trim();
+      if (!title) return f.querySelector("#bl-title").focus();
+      S.blBranch = sel.value;
+      const name = sel.options[sel.selectedIndex].text;
+      try { S.st = await api("new_unit", { project_id: +sel.value, title, today }); } catch (e) { return toast("No se pudo guardar: " + e.message); }
+      f.querySelector("#bl-title").value = "";
+      S.fresh.branch = +sel.value;
+      S.dayClosed = false;
+      toast(today ? "Guardada y en Hoy toca" : "Guardada en " + name);
+      render();
+      const i = $("#bl-title"); if (i) { i.value = ""; i.focus(); }
+    };
+    f.onsubmit = (e) => { e.preventDefault(); save(false); };
+    f.querySelector("#bl-today").onclick = () => save(true);
+  }
+
+  // 3 · open units by branch (branches with something waiting; the ones already in Hoy first)
+  const by = {};
+  (st.backlog || []).forEach((u) => (by[u.project_id] = by[u.project_id] || []).push(u));
+  const inToday = new Set(st.today.map((t) => t.project_id));
+  const live = branches.filter((b) => by[b.pid]).sort((a, b) => (inToday.has(b.pid) - inToday.has(a.pid))
+    || ((b.state === "en desarrollo") - (a.state === "en desarrollo")) || by[b.pid].length - by[a.pid].length);
+  const list = el("div", "bl-list");
+  if (!live.length) list.append(el("div", "bl-empty", "Nada esperando. Lo que anotes arriba queda aquí."));
+  for (const b of live) {
+    const us = by[b.pid], open = S.blOpen && S.blOpen[b.pid], max = open ? us.length : 3;
+    const g = el("div", "bl-g" + (S.fresh.branch === b.pid ? " fresh" : ""));
+    g.innerHTML = `<div class="bl-gh">${embEl(b.badge, 16)}<button class="bl-gn" title="Ver en Mis proyectos">${esc(b.name)}</button>${b.is_mother ? "" : `<span class="bl-gm">${esc(b.mother_name)}</span>`}<button class="bl-plus" title="Anotar una tarea en ${esc(b.name)}" aria-label="Anotar en ${esc(b.name)}">+</button></div>`;
+    g.querySelector(".bl-gn").onclick = () => { if (st.real && typeof openInTree === "function") openInTree(b.cid, b.mother); };
+    g.querySelector(".bl-plus").onclick = () => { const s2 = $("#bl-branch"); if (s2) { s2.value = String(b.pid); S.blBranch = s2.value; } const i = $("#bl-title"); if (i) i.focus(); };
+    for (const u of us.slice(0, max)) {
+      const c = el("div", "bl-u s-" + u.state, `<span class="bl-dot" aria-hidden="true"></span><span class="bl-ut">${esc(u.title)}</span><button class="bl-go" title="Hacer hoy" aria-label="Hacer hoy: ${esc(u.title)}">Hoy →</button>`);
+      c.draggable = true;
+      c.dataset.drag = "u:" + u.id;
+      c.title = u.state === "proposed" ? "Propuesta · arrástrala a Hoy toca" : "Comprometida · arrástrala a Hoy toca";
+      c.querySelector(".bl-go").onclick = () => doToday(u.id);
+      g.append(c);
+    }
+    if (us.length > 3) {
+      const m = el("button", "bl-more", open ? "Ver menos" : `+${us.length - 3} más`);
+      m.onclick = () => { S.blOpen = S.blOpen || {}; S.blOpen[b.pid] = !open; renderBacklog(); };
+      g.append(m);
+    }
+    list.append(g);
+  }
+  box.append(list);
+}
+
+async function routine(key, done, text, exact, at) {
+  let res;
+  try { res = await api("routine", { key, done, text: text || null, exact: !!exact, at: at || null }); } catch (e) { return toast("No se pudo: " + e.message); }
+  S.dayClosed = false;
+  if (done) {
+    S.st = res.state;
+    S.fresh = { done: res.reward.task_id, cell: true, routine: key };
+    render();
+    reward(res.reward);
+  } else {
+    S.st = res;
+    S.fresh = { routine: key };
+    toast("Añadida a Hoy toca");
+    render();
+  }
+}
+
+/* Drag from the backlog onto Hoy (the left column). */
+(function dnd() {
+  const zone = document.querySelector("#view-hoy .col-main");
+  if (!zone) return;
+  document.addEventListener("dragstart", (e) => {
+    const n = e.target.closest && e.target.closest("[data-drag]");
+    if (!n) return;
+    e.dataTransfer.setData("text/x-barrerapp", n.dataset.drag);
+    e.dataTransfer.effectAllowed = "copy";
+    n.classList.add("dragging");
+    document.body.classList.add("drag-on");
+  });
+  document.addEventListener("dragend", () => {
+    document.body.classList.remove("drag-on");
+    zone.classList.remove("drop-on");
+    document.querySelectorAll(".dragging").forEach((n) => n.classList.remove("dragging"));
+  });
+  zone.addEventListener("dragover", (e) => {
+    if (![...e.dataTransfer.types].includes("text/x-barrerapp")) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+    zone.classList.add("drop-on");
+  });
+  zone.addEventListener("dragleave", (e) => { if (!zone.contains(e.relatedTarget)) zone.classList.remove("drop-on"); });
+  zone.addEventListener("drop", (e) => {
+    const v = e.dataTransfer.getData("text/x-barrerapp");
+    if (!v) return;
+    e.preventDefault();
+    zone.classList.remove("drop-on");
+    document.body.classList.remove("drag-on");
+    const [k, id] = v.split(":");
+    if (k === "u") doToday(+id);
+    if (k === "r") routine(id, false);
+  });
+})();
+
+function unitRows(p, inToday, max) {
+  const open = p.units.filter((u) => u.state === "committed" || u.state === "in_progress");
+  return open.slice(0, max).map((u) => `<div class="unit"><div><div class="ut">${esc(u.title)}</div><div class="us">${ST_LABEL[u.state]}</div></div>
+    ${inToday.has(u.id) ? '<span class="in-today">✓ En hoy</span>' : `<button class="key sm go" data-today="${u.id}">Hacer hoy</button>`}</div>`).join("")
+    + (open.length > max ? `<div class="small mute" style="padding-top:8px">y ${open.length - max} más</div>` : "");
+}
+
+function renderDrawer() {
+  const d = $("#drawer"), p = S.st.projects.find((x) => x.id === S.drawer);
+  if (!p) return closeDrawer();
+  const inToday = new Set(S.st.today.map((t) => t.work_unit_id).filter(Boolean));
+  const res = p.units.filter((u) => u.state === "done" || u.state === "verified");
+  d.hidden = false;
+  d.innerHTML = `<div class="dr-head">${embEl(p.institution, 44)}<div style="min-width:0"><div class="lbl">${esc(p.institution_name || "Sin institución confirmada")}</div><h2 class="${p.name.length > 48 ? "long" : ""}">${esc(p.name)}</h2></div>
+      <button class="key sm ghost x" id="dr-x">Cerrar <kbd>Esc</kbd></button></div>
+    <div class="f-units">${segs(p.scope, p.resolved, -1)}<span class="lbl">${p.resolved}/${p.scope} unidades resueltas</span></div>
+    <div><div class="lbl">Abiertas</div>${unitRows(p, inToday, 50) || '<div class="small mute" style="padding:10px 0">No hay unidades abiertas.</div>'}</div>
+    <form class="newunit" id="nu"><input class="field" id="nu-t" placeholder="Nueva unidad de trabajo…"><button class="key sm" type="submit">Crear y hacer hoy</button></form>
+    ${res.length ? `<details><summary class="lbl" style="cursor:pointer">Resueltas · ${res.length}</summary>${res.map((u) => `<div class="unit res"><div class="ut">${esc(u.title)}</div><span class="us">${ST_LABEL[u.state]}</span></div>`).join("")}</details>` : ""}
+    <div class="diag">Diagnóstico: ${p.last_activity ? "última actividad capturada el " + new Date(p.last_activity * 1000).toLocaleDateString("es") : "todavía no hay actividad capturada para este proyecto"}. «Resuelta» la marcas tú; «verificada» requiere evidencia adicional.</div>`;
+  $("#dr-x").onclick = closeDrawer;
+  d.querySelectorAll("[data-today]").forEach((b) => b.onclick = () => doToday(+b.dataset.today, b));
+  $("#nu").onsubmit = async (e) => {
+    e.preventDefault();
+    const t = $("#nu-t").value.trim();
+    if (!t) return;
+    S.st = await api("new_unit", { project_id: p.id, title: t, today: true });
+    toast("Unidad creada y añadida a Hoy toca");
+    render();
+  };
+}
+function openDrawer(pid) { S.drawer = pid; renderDrawer(); }
+function closeDrawer() { S.drawer = null; $("#drawer").hidden = true; }
+
+function renderPV() {
+  const st = S.st, inToday = new Set(st.today.map((t) => t.work_unit_id).filter(Boolean));
+  $("#hoy-mini").innerHTML = `<span class="lbl">Hoy toca</span><span class="v">${String(st.stats.done).padStart(2, "0")}/${String(st.stats.done + st.stats.pending).padStart(2, "0")}</span>
+    <span class="small">${st.today[0] ? "Ahora: " + esc(st.today[0].title.slice(0, 48)) + (st.today[0].title.length > 48 ? "…" : "") : "Nada en curso"}</span><span class="lbl">Volver ↵</span>`;
+  const grid = $("#pv-grid");
+  grid.innerHTML = "";
+  for (const p of st.projects) {
+    const c = el("article", "plate pcard", `<div class="pc-h">${embEl(p.institution, 36)}<div style="min-width:0"><div class="lbl">${esc(p.institution_name || "Sin institución")}</div><h3>${esc(p.name)}</h3></div></div>
+      <div class="f-units" style="margin:0">${segs(p.scope, p.resolved, -1)}<span class="lbl">${p.resolved}/${p.scope}</span></div>
+      <div>${unitRows(p, inToday, 4) || '<div class="small mute">Sin unidades abiertas.</div>'}</div>`);
+    const more = el("button", "key sm ghost", "Abrir proyecto");
+    more.onclick = () => openDrawer(p.id);
+    c.append(more);
+    c.querySelectorAll("[data-today]").forEach((b) => b.onclick = () => doToday(+b.dataset.today, b));
+    grid.append(c);
+  }
+  $("#pv-others").innerHTML = st.others.length ? `<span class="lbl">En espera / pausa:</span>${st.others.map((o) => `<span class="chip">${esc(o.name)}</span>`).join("")}` : "";
+}
+
+const VIEWS = ["hoy", "proyectos", "trabajo", "mis"];
+function setMode(m) {
+  if (["trabajo", "mis"].includes(m) && S.st && !S.st.real) { toast("Trabajo y Mis proyectos usan tus datos reales (esta es la copia de prueba)"); return; }
+  S.mode = m;
+  document.querySelectorAll(".mode[data-mode]").forEach((b) => b.classList.toggle("on", b.dataset.mode === m));
+  for (const v of VIEWS) $("#view-" + v).hidden = m !== v;
+  if (m === "proyectos") renderPV();
+  if (["trabajo", "mis"].includes(m) && typeof showApp === "function") showApp(m);
+  if (m === "hoy" && S.st && S.st.real) api("state").then((st) => { S.st = st; render(); });
+}
+
+/* ---------- actions ---------- */
+let toastT;
+function toast(msg, undoId) {
+  const t = $("#toast");
+  t.innerHTML = esc(msg) + (undoId ? ' <button id="t-undo">Deshacer</button>' : "");
+  t.classList.add("on");
+  if (undoId) $("#t-undo").onclick = async () => { S.st = await api("undo_complete", { task_id: undoId }); t.classList.remove("on"); render(); };
+  clearTimeout(toastT);
+  toastT = setTimeout(() => t.classList.remove("on"), 4200);
+}
+
+async function doToday(wid, btn) {
+  if (btn) btn.classList.add("pressed");
+  S.st = await api("do_today", { work_unit_id: wid });
+  const t = S.st.today.find((x) => x.work_unit_id === wid);
+  toast("Añadida a Hoy toca" + (S.st.today[0] && S.st.today[0].work_unit_id === wid ? " · ahora en foco" : ""));
+  if (S.mode === "proyectos" && !S.drawer) { render(); return; }
+  render();
+  if (t) S.fresh.added = t.id;
+}
+
+async function later_(tid) {
+  const rest = restTasks().map((t) => t.id);
+  if (!rest.length) return;
+  S.st = await api("focus", { task_id: rest[0] });
+  render();
+}
+async function focus_(tid) { S.st = await api("focus", { task_id: tid }); render(); window.scrollTo({ top: 0, behavior: S.rm ? "auto" : "smooth" }); }
+async function remove(tid) { S.st = await api("remove", { task_id: tid }); toast("Quitada de Hoy toca"); render(); }
+
+let busy = false;
+async function complete(tid, node, btn) {
+  if (busy) return;
+  busy = true;
+  if (btn) btn.classList.add("pressed");
+  if (node.classList.contains("row")) { node.classList.add("ticked"); node.querySelector(".tick").innerHTML = CK; }
+  else { node.classList.add("done-anim"); const c = node.querySelector(".check"); if (c) c.innerHTML = CK; }
+  let res;
+  try { res = await api("complete", { task_id: tid }); } catch (e) { busy = false; toast("No se pudo completar: " + e.message); return render(); }
+  await wait(node.classList.contains("row") ? 520 : 260);
+  if (!node.classList.contains("row")) { node.classList.add("leaving"); await wait(380); }
+  S.st = res.state;
+  S.fresh = { done: tid, cell: true, project: res.reward.project_id };
+  render();
+  busy = false;
+  reward(res.reward);
+}
+
+/* ---------- rewards: micro · media · cinematic ---------- */
+function reward(r) {
+  if (r.level === "micro") return toast(`Hecho · ${r.title.length > 50 ? r.title.slice(0, 49) + "…" : r.title}`, r.task_id);
+  if (r.level === "media") return showMedia(r);
+  return showCine(r);
+}
+
+let mediaT;
+function showMedia(r) {
+  const m = $("#media"), p = S.st.projects.find((x) => x.id === r.project_id) || {};
+  const inToday = r.next_unit && S.st.today.some((t) => t.work_unit_id === r.next_unit.id);
+  m.hidden = false;
+  m.classList.remove("out");
+  m.innerHTML = `<div class="m-head">${embEl(p.institution, 26)}<span class="lbl">Unidad resuelta</span><span class="lbl" style="margin-left:auto">${hhmm(r.at)}</span></div>
+    <div class="m-title">${esc(r.title)}</div>
+    <div class="m-proj">${esc(r.project_name || "")}</div>
+    <div class="m-meter">${segs(r.scope, r.resolved, -1, r.resolved - 1)}<span class="m-read">${r.resolved_before}→${r.resolved}<span class="lbl"> / ${r.scope}</span></span></div>
+    ${r.next_unit && !inToday ? `<div class="m-next"><span class="lbl">Siguiente en este proyecto</span><div class="nt">${esc(r.next_unit.title)}</div>
+      <div class="m-acts"><button class="key sm go" id="m-do">Hacer hoy</button><button class="key sm ghost" id="m-close">Seguir con Hoy toca</button></div></div>`
+      : `<div class="m-next"><div class="m-acts"><button class="key sm ghost" id="m-close">Seguir</button></div></div>`}`;
+  const close = () => { m.classList.add("out"); setTimeout(() => { m.hidden = true; }, S.rm ? 0 : 250); };
+  $("#m-close").onclick = close;
+  if ($("#m-do")) $("#m-do").onclick = async () => { close(); await doToday(r.next_unit.id); };
+  clearTimeout(mediaT);
+  m.onmouseenter = () => clearTimeout(mediaT);
+  m.onmouseleave = () => { mediaT = setTimeout(close, 3500); };
+  mediaT = setTimeout(close, 7000);
+}
+
+function showCine(r) {
+  const c = $("#cine"), st = S.st;
+  const head = r.headline || "DÍA DESPEJADO";
+  const advanced = [...new Map(st.done.filter((t) => t.project_id).map((t) => [t.project_id, t])).values()];
+  const sub = r.reason === "scope"
+    ? W(`«${esc(r.project_name)}»: todas las unidades del alcance actual están resueltas. Lo marcaste tú; «verificado» sigue pidiendo evidencia.`,
+        `«${esc(r.project_name)}»: todas sus tareas están hechas.`) + (r.also_clear_day ? " Y «Hoy toca» quedó despejado." : "")
+    : `Todo lo que elegiste para hoy está resuelto: ${st.stats.done} de ${st.stats.done}.`;
+  const now = new Date();
+  c.hidden = false;
+  c.innerHTML = `<div class="scan"></div><div class="c-inner">
+    <div class="c-meta"><span>Toca · registro</span><span>${now.toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" })} · ${now.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}</span></div>
+    <div class="c-head" aria-label="${esc(head)}">${(() => { let i = 0; return head.split(" ").map((w) => `<span class="w">${[...w].map((ch) => `<span style="animation-delay:${(i++ * 0.035).toFixed(3)}s">${esc(ch)}</span>`).join("")}</span>`).join(" "); })()}</div>
+    <div class="c-sub">${sub}</div>
+    <div class="c-grid"><div><div class="lbl">Resueltas hoy</div><div class="v">${String(st.stats.done).padStart(2, "0")}</div></div>
+      <div><div class="lbl">${W("Unidades de proyecto", "Tareas de proyecto")}</div><div class="v">${String(st.stats.units_done).padStart(2, "0")}</div></div>
+      <div><div class="lbl">Proyectos avanzados</div><div class="v o">${String(st.stats.projects_advanced).padStart(2, "0")}</div></div></div>
+    <div class="c-list">${st.done.slice(0, 8).map((t, i) => `<div style="animation-delay:${(0.5 + i * 0.07).toFixed(2)}s"><span class="tm">${hhmm(t.closed_at)}</span><span class="ok"></span><span>${esc(t.title)}</span><span class="pj">${esc(t.project_name || "")}</span></div>`).join("")}</div>
+    ${advanced.length ? `<div class="c-embs">${advanced.map((t) => `<span class="emblem" title="${esc(t.project_name)}">${emb(badgeOf(t), 40, { ink: "#E9EFEA", acc: "#FF8A4C" })}</span>`).join("")}</div>` : ""}
+    <div class="c-acts"><button class="key go" id="c-end">Terminar el día</button><button class="key" id="c-go">Seguir trabajando</button></div>
+  </div><div class="c-hint">Esc · continuar</div>`;
+  const close = (end) => { c.hidden = true; c.innerHTML = ""; if (end) { S.dayClosed = true; render(); } };
+  $("#c-end").onclick = () => close(true);
+  $("#c-go").onclick = () => close(false);
+  setTimeout(() => $("#c-go") && $("#c-go").focus(), S.rm ? 0 : 900);
+}
+
+/* ---------- wiring ---------- */
+function addOpts(open) {
+  $("#add-opts").hidden = !open;
+  $("#add-more").setAttribute("aria-expanded", String(open));
+  $("#add").classList.toggle("open", open);
+}
+$("#add-more").onclick = () => { const open = $("#add-opts").hidden; addOpts(open); if (open) $("#add-project").focus(); };
+$("#add-project").onchange = () => { if ($("#add-project").value) $("#add-label").value = ""; addSummary(); };
+$("#add-label").onchange = () => { if ($("#add-label").value) $("#add-project").value = ""; addSummary(); };
+$("#add").addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  e.stopPropagation();
+  if (!$("#add-opts").hidden) { addOpts(false); return $("#add-title").focus(); }
+  $("#add-title").value = ""; $("#add-title").blur();
+});
+$("#add").onsubmit = async (e) => {
+  e.preventDefault();
+  const t = $("#add-title").value.trim();
+  if (!t) return $("#add-title").focus();
+  try {
+    S.st = await api("add", { title: t, project_id: +$("#add-project").value || null, label: $("#add-label").value || null });
+  } catch (err) { return toast("No se pudo añadir: " + err.message); }
+  $("#add-title").value = "";
+  $("#add-project").value = ""; $("#add-label").value = "";
+  addOpts(false);
+  S.dayClosed = false;
+  toast("Añadida a Hoy toca");
+  render();
+  $("#add-title").focus();
+};
+document.querySelectorAll(".mode[data-mode]").forEach((b) => b.onclick = () => setMode(b.dataset.mode));
+$("#hoy-mini").onclick = () => setMode("hoy");
+$("#scenario").onchange = async (e) => {
+  S.st = await api("reset", { scenario: e.target.value });
+  S.dayClosed = false; closeDrawer();
+  toast("Escenario: " + S.st.scenarios[S.st.scenario] + " (copia aislada)");
+  render();
+};
+/* «Movimiento: normal / reducido» was removed (owner, 2026-11-30): the app always animates. S.rm stays false. */
+document.addEventListener("keydown", (e) => {
+  if (!$("#cine").hidden) { if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); ($("#c-go") || {}).click?.(); } return; }
+  if (e.key === "Escape") { if (S.drawer) return closeDrawer(); if (!$("#media").hidden) return ($("#m-close") || {}).click?.(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && S.st.today[0]) { e.preventDefault(); const f = $(".focus .lane.a"); return complete(S.st.today[0].id, f, f.querySelector(".key.go")); }
+  if (e.target.matches("input, select, textarea")) return;
+  const k = e.key.toLowerCase();
+  if (k === "h") setMode("hoy");
+  if (k === "p" && !S.st.real) setMode("proyectos");
+  if (k === "t" && S.st.real && !SIMPLE) setMode("trabajo");
+  if (k === "m" && S.st.real) setMode("mis");
+  if (e.key.toLowerCase() === "n") { e.preventDefault(); setMode("hoy"); $("#add-title").focus(); }
+  if (["1", "2", "3"].includes(e.key) && !S.st.today.length && S.mode === "hoy") {
+    const b = document.querySelector(`[data-prop="${e.key}"]`); if (b) b.click();
+  }
+});
+
+(async () => {
+  S.st = await api("state");
+  $("#scenario").innerHTML = Object.entries(S.st.scenarios).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  $("#scenario").value = S.st.scenario;
+  if (S.st.real) { $("#scenario").hidden = true; $("#scenario-lbl").hidden = true; }
+  else { $("#ver").textContent = "V2 · copia de prueba"; document.querySelectorAll('[data-mode="trabajo"],[data-mode="mis"]').forEach((b) => b.hidden = true); }
+  if (SIMPLE) {                       // no version tag, no Trabajo (the owner's workplaces), no institutions
+    $("#ver").hidden = true;
+    document.querySelectorAll('[data-mode="trabajo"]').forEach((b) => b.hidden = true);
+    $("#add-label").value = "";        // stays empty and hidden (hoy.css: html[data-simple] #add-label)
+    $("#backlog").setAttribute("aria-label", "Pendientes");
+  }
+  render();
+  Clock.start();
+  if (typeof appBoot === "function") appBoot(S.st.real);
+})();
+
+/* Light / dark: click (or Enter on) the Barrerapp logo. The server serves the page already themed (no flash) and keeps
+   the choice in the local cache; nothing in the data store changes. */
+(function themeSwitch() {
+  const b = document.getElementById("brand");
+  if (!b) return;
+  const label = () => {
+    const dark = document.documentElement.dataset.theme === "dark";
+    b.title = dark ? "Cambiar a la versión clara" : "Cambiar a la versión oscura";
+    b.setAttribute("aria-label", "Toca · " + b.title);
+    if (tb) { tb.textContent = dark ? "☀ Claro" : "☾ Oscuro"; tb.title = b.title; tb.setAttribute("aria-pressed", String(dark)); }
+  };
+  // a copy for someone else: the switch is a visible button too (the logo click is not discoverable)
+  const tb = SIMPLE ? document.getElementById("theme-btn") : null;
+  const flip = () => {
+    const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = next;
+    label();
+    fetch("/api/ui/theme", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme: next }) }).catch(() => {});
+  };
+  b.addEventListener("click", flip);
+  if (tb) { tb.hidden = false; document.getElementById("bar-tools").hidden = false; tb.addEventListener("click", flip); }
+  b.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); flip(); } });
+  label();
+})();
+
+document.getElementById("done-tab").addEventListener("click", () => { S.ledgerOpen = !S.ledgerOpen; renderLedger(); });
+
+/* Borderless window inside the desktop app (owner's request 2026-11-24): looks like a widget, not a browser.
+   The empty part of the top bar moves the window (pywebview drag layer); keys on the right go to the reduced widget,
+   minimize, maximize (also double-click on the bar) and close to the tray; the corner grip resizes. Browser: nothing. */
+window.addEventListener("pywebviewready", () => {
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api.v2_window) return;
+  document.body.classList.add("shell");
+  const ctl = document.getElementById("winctl");
+  ctl.hidden = false;
+  const max = ctl.querySelector('[data-win="maximize"]');
+  const act = async (a, w, h) => {
+    const r = await api.v2_window(a, w || null, h || null);
+    if (r && typeof r === "object") { document.body.classList.toggle("maxed", !!r.maximized); max.title = r.maximized ? "Restaurar" : "Maximizar"; }
+  };
+  ctl.querySelectorAll("[data-win]").forEach((b) => (b.onclick = () => act(b.dataset.win)));
+  document.querySelector(".bar-drag").addEventListener("dblclick", () => act("maximize"));
+  const grip = document.getElementById("v2-grip");
+  grip.hidden = false;
+  let start = null, pending = null, raf = 0;
+  grip.addEventListener("pointerdown", (e) => {
+    if (document.body.classList.contains("maxed")) return;
+    start = { x: e.screenX, y: e.screenY, w: window.innerWidth, h: window.innerHeight };
+    grip.setPointerCapture(e.pointerId);
+  });
+  grip.addEventListener("pointermove", (e) => {
+    if (!start) return;
+    pending = [Math.round(start.w + e.screenX - start.x), Math.round(start.h + e.screenY - start.y)];
+    if (!raf) raf = requestAnimationFrame(() => { raf = 0; if (pending) api.v2_window("resize", pending[0], pending[1]); });
+  });
+  const end = () => { start = null; pending = null; };
+  grip.addEventListener("pointerup", end);
+  grip.addEventListener("pointercancel", end);
+});
+
+/* «Actualizar app» (owner's request 2026-11-30): the one-file shared edition asks GitHub, through the desktop shell,
+   whether a newer version exists (at start and every 6 hours). If so, a button offers it; one press downloads it,
+   checks it, swaps the file and restarts. The data is not touched. Copies that cannot update show nothing. */
+(function updates() {
+  const btn = document.getElementById("upd-btn");
+  let info = null;
+  const shellApi = () => (window.pywebview && window.pywebview.api && window.pywebview.api.update_check ? window.pywebview.api : null);
+  async function check() {
+    const a = shellApi();
+    if (!a) return;
+    try { info = await a.update_check(); } catch (e) { return; }
+    const show = !!(info && info.available);
+    btn.hidden = !show;
+    if (show) {
+      document.getElementById("bar-tools").hidden = false;
+      btn.textContent = `Actualizar a ${info.latest}`;
+      btn.title = `Hay una versión nueva (${info.latest}); tienes la ${info.current}.`;
+    }
+  }
+  btn.onclick = () => {
+    closeIconPicker();
+    const pop = el("div", "icon-pick upd-pick plate");
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "Actualizar Toca");
+    const mb = info && info.size ? ` (${(info.size / 1e6).toFixed(0)} MB)` : "";
+    pop.innerHTML = `<div class="lbl">Versión ${esc(info.latest)} · tienes la ${esc(info.current)}</div>
+      ${info.notes ? `<div class="upd-notes">${esc(info.notes)}</div>` : ""}
+      <p class="tp-hint">Se descarga desde GitHub${mb} y la app se cierra y se vuelve a abrir sola. Tus proyectos y tareas no cambian.</p>
+      <div class="tp-row"><button type="button" class="key sm go" id="upd-go">Actualizar ahora</button><button type="button" class="key sm ghost" id="upd-x">Más tarde</button></div>`;
+    placePop(pop, btn, 340);
+    pop.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); closeIconPicker(btn); } };
+    pop.querySelector("#upd-x").onclick = () => closeIconPicker(btn);
+    const go = pop.querySelector("#upd-go");
+    go.focus();
+    go.onclick = async () => {
+      go.disabled = true; go.textContent = "Descargando…";
+      let r;
+      try { r = await shellApi().update_apply(); } catch (e) { r = { ok: false, error: String(e) }; }
+      if (r && r.ok) { toast(`Versión ${r.version} lista. Toca se está reiniciando…`); return; }
+      go.disabled = false; go.textContent = "Reintentar";
+      toast("No se pudo actualizar: " + ((r && r.error) || "error desconocido"));
+    };
+  };
+  window.addEventListener("pywebviewready", check);
+  if (shellApi()) check();
+  setInterval(check, 6 * 3600 * 1000);
+})();

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="es">
+<head><meta charset="utf-8"><title>Fixture</title></head>
+<body>
+<!-- Development fixture for tools/web_capture_e2e.py: imitates the semantic structure the adapters rely on
+     (ChatGPT: data-message-author-role / data-message-id / stop button; Claude: data-testid=user-message /
+     data-is-streaming), served at https://chatgpt.com, https://claude.ai and https://example.com through a
+     local HTTPS server and Chrome's host resolver rules. Never used by the product. -->
+<nav><a href="#">Conversación anterior</a><button>Nuevo chat</button></nav>
+<main><div id="thread"></div></main>
+<form id="composer"><div id="prompt-textarea" contenteditable="true"></div><fieldset><textarea></textarea></fieldset><button type="button" data-testid="send-button">Enviar</button></form>
+<script>
+const SITE = location.hostname === "claude.ai" ? "claude" : "chatgpt";
+const ROUTE = SITE === "claude" ? "/chat/" : "/c/";
+const KEY = "sim-db";
+const db = JSON.parse(localStorage.getItem(KEY) || "{}");
+const save = () => localStorage.setItem(KEY, JSON.stringify(db));
+const conv = () => { const m = location.pathname.match(SITE === "claude" ? /\/chat\/([^/]+)/ : /\/c\/([^/]+)/); return m ? m[1] : "_new"; };
+const rid = () => "m" + Math.random().toString(16).slice(2, 10) + "-" + Date.now().toString(16);
+const thread = document.getElementById("thread");
+
+function body(text, attach) {
+  const box = document.createElement("div");
+  for (const line of text.split("\n")) { const p = document.createElement("p"); p.textContent = line; box.append(p); }
+  if (attach) {
+    const a = document.createElement("div");
+    a.setAttribute("data-testid", "file-attachment");
+    a.innerHTML = `<img alt="" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="><span>${attach}</span>`;
+    box.prepend(a);
+  }
+  return box;
+}
+
+// 2026 thread markup (as diagnosed on the owner's account): one [data-turn-key] holds the user's bubble and the reply;
+// data-conversation-role="assistant" is only a screen-reader label; the reply body is its own selection container
+function threadEl(m) {
+  let turn = thread.lastElementChild;
+  if (m.role === "user" || !turn || !turn.hasAttribute("data-turn-key") || turn.querySelector("[data-conversation-role]")) {
+    turn = document.createElement("div");
+    turn.setAttribute("data-turn-key", "t-" + m.id);
+    turn.setAttribute("data-chatgpt-selection-message-id", "turn-" + m.id);      // shared by the whole turn
+    turn.setAttribute("data-talvt-turn-state", "complete");
+    thread.append(turn);
+  }
+  const msg = document.createElement("div");
+  if (m.role === "user") {
+    msg.setAttribute("data-user-message-bubble", "true");
+    msg.append(body(m.text, m.attach));
+  } else {
+    const label = document.createElement("h6");
+    label.className = "sr-only-x";
+    label.setAttribute("data-conversation-role", "assistant");
+    label.textContent = "ChatGPT dijo:";
+    const reply = document.createElement("div");
+    reply.setAttribute("data-turn-key", "inner-" + m.id);                       // nested turn key, state lives on the outer one
+    reply.setAttribute("data-chatgpt-selection-message-id", m.id);
+    const inner = body(m.text);
+    inner.setAttribute("data-markdown-text-style", "");
+    inner.className = "markdown";
+    reply.append(inner);
+    msg.append(label, reply);
+    turn.setAttribute("data-talvt-turn-state", m.streaming ? "in_progress" : "complete");
+    // as observed on the owner's account: aria-busy is false while the reply is «in_progress»
+  }
+  const tools = document.createElement("div");
+  tools.innerHTML = '<button aria-label="Copiar">Copiar</button>';
+  msg.append(tools);
+  turn.append(msg);
+  return turn;
+}
+
+function el(m) {
+  if (SITE === "chatgpt" && localStorage.getItem("thread")) return threadEl(m);
+  const turn = document.createElement(SITE === "claude" ? "div" : "article");
+  if (SITE === "chatgpt") {
+    turn.innerHTML = `<h5 class="sr-only">${m.role === "user" ? "Dijiste:" : "ChatGPT dijo:"}</h5>`;
+    const d = document.createElement("div");
+    if (localStorage.getItem("broken")) d.setAttribute("data-author", m.role);   // «the site changed its markup»
+    else if (localStorage.getItem("turns")) { turn.setAttribute("data-turn", m.role); turn.setAttribute("data-turn-id", m.id); }
+    else { d.setAttribute("data-message-author-role", m.role); d.setAttribute("data-message-id", m.id); }
+    const inner = body(m.text, m.attach);
+    inner.className = m.role === "assistant" ? "markdown prose" : "whitespace-pre-wrap";
+    d.append(inner);
+    turn.append(d);
+  } else if (m.role === "user") {
+    const d = document.createElement("div");
+    d.setAttribute("data-testid", "user-message");
+    d.append(body(m.text, m.attach));
+    turn.append(d);
+  } else {
+    const d = document.createElement("div");
+    d.setAttribute("data-is-streaming", m.streaming ? "true" : "false");
+    const sr = document.createElement("span");                      // screen-reader label seen on claude.ai 2026-10-26
+    sr.className = "sr-only"; sr.textContent = "Claude respondió: ";
+    d.append(sr);
+    const inner = body(m.text);
+    inner.className = "font-claude-response";
+    d.append(inner);
+    turn.append(d);
+  }
+  const tools = document.createElement("div");
+  tools.innerHTML = '<button aria-label="Copiar">Copiar</button><button>Reintentar</button>';
+  turn.append(tools);
+  return turn;
+}
+
+function render() {
+  thread.textContent = "";
+  for (const m of db[conv()] || []) { const t = el(m); if (t.parentNode !== thread) thread.append(t); }
+  const t = db["title:" + conv()];
+  document.title = t ? (SITE === "claude" ? `${t} - Claude` : t) : (SITE === "claude" ? "Claude" : "ChatGPT");
+}
+
+window.sim = {
+  seed(id, msgs, title) { db[id] = msgs.map((m) => ({ id: rid(), ...m })); if (title) db["title:" + id] = title; save(); return true; },
+  go(path) { history.pushState({}, "", path); thread.textContent = ""; setTimeout(render, 150); return true; },
+  rerender() { render(); return true; },
+  threadLayout(on) { if (on) localStorage.setItem("thread", "1"); else localStorage.removeItem("thread"); return true; },
+  turnLayout(on) { if (on) localStorage.setItem("turns", "1"); else localStorage.removeItem("turns"); return true; },
+  breakLayout(on) { if (on) localStorage.setItem("broken", "1"); else localStorage.removeItem("broken"); return true; },
+  user(text, opts = {}) {
+    const m = { id: rid(), role: "user", text, attach: opts.attach };
+    (db[conv()] = db[conv()] || []).push(m); save(); const t = el(m); if (t.parentNode !== thread) thread.append(t); return m.id;
+  },
+  assign(id) { db[id] = db._new || []; delete db._new; save(); history.replaceState({}, "", ROUTE + id); return true; },
+  slow(ms) { if (ms) localStorage.setItem("slow", String(ms)); else localStorage.removeItem("slow"); return true; },   // history drawn late
+  older(msgs) {                                   // older turns loaded at the top (scrolling up a long conversation)
+    const add = msgs.map((m) => ({ id: rid(), ...m }));
+    db[conv()] = add.concat(db[conv()] || []); save();
+    for (const m of add.slice().reverse()) thread.insertBefore(el(m), thread.firstChild);
+    return true;
+  },
+};
+// streams the reply in 8 steps (stop button / data-is-streaming while it lasts), then stores it
+window.sim.assistant = function (text, ms = 2000, pauseMs = 0) {
+  const m = { id: rid(), role: "assistant", text, streaming: true };
+  const node = el({ ...m, text: "" });
+  if (node.parentNode !== thread) thread.append(node);
+  let stop = null;
+  if (SITE === "chatgpt") { stop = document.createElement("button"); stop.setAttribute("data-testid", "stop-button"); stop.textContent = "Detener"; document.getElementById("composer").append(stop); }
+  const sel = SITE === "chatgpt" ? (node.hasAttribute("data-turn-key") ? ".markdown[data-markdown-text-style]" : ".markdown") : ".font-claude-response";
+  const steps = 8;
+  return new Promise((resolve) => {
+    let i = 0;
+    const tick = () => {
+      i++;
+      const old = node.querySelector(sel);
+      const fresh = body(text.slice(0, Math.ceil(text.length * i / steps)));
+      for (const a of old.getAttributeNames()) fresh.setAttribute(a, old.getAttribute(a));
+      old.replaceWith(fresh);
+      if (i < steps) return void setTimeout(tick, ms / steps + (i === steps / 2 ? pauseMs : 0));   // e.g. «thinking» mid-reply
+      delete m.streaming;
+      (db[conv()] = db[conv()] || []).push(m); save();
+      if (stop) stop.remove();
+      const s = node.querySelector("[data-is-streaming]");
+      if (s) s.setAttribute("data-is-streaming", "false");
+      if (node.hasAttribute("data-turn-key")) { node.setAttribute("data-talvt-turn-state", "complete"); node.removeAttribute("aria-busy"); }
+      resolve(m.id);
+    };
+    setTimeout(tick, ms / steps);
+  });
+};
+const slowMs = Number(localStorage.getItem("slow") || 0);
+if (slowMs) setTimeout(render, slowMs); else render();
+</script>
+</body>
+</html>

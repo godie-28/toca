@@ -1,0 +1,56 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Barrerapp ground truth",
+  "description": "Owner annotation of 3-5 real projects, used by `py -3 -m pulso evaluate --ground-truth`. Approximate dates are fine (YYYY-MM-DD or YYYY-MM).",
+  "type": "object",
+  "required": ["version", "projects"],
+  "properties": {
+    "version": {"const": 1},
+    "synthetic": {"type": "boolean", "description": "true only for test/example data"},
+    "annotated_by": {"type": "string"},
+    "annotated_on": {"type": "string"},
+    "non_projects": {
+      "type": "array", "items": {"type": "string"},
+      "description": "Recurring topics that are activity, not projects (e.g. 'Investigación impresoras 3D')."
+    },
+    "projects": {
+      "type": "array", "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string"},
+          "aliases": {"type": "array", "items": {"type": "string"}, "description": "Other names you used for it."},
+          "period": {"type": "object", "properties": {"from": {"type": "string"}, "to": {"type": "string"}}},
+          "expected_status": {"enum": ["active", "waiting", "paused", "closed", "discarded", "mixed"]},
+          "objective": {"type": "string"},
+          "milestones": {"type": "array", "items": {"$ref": "#/definitions/event"}},
+          "progress": {"type": "array", "items": {"$ref": "#/definitions/event"}},
+          "scope_changes": {"type": "array", "items": {"allOf": [{"$ref": "#/definitions/event"}, {
+            "properties": {"change": {"enum": ["added", "removed", "changed"]}, "committed": {"type": "boolean"}}}]}},
+          "blockers": {"type": "array", "items": {"allOf": [{"$ref": "#/definitions/event"}, {
+            "properties": {"until": {"type": "string"}}}]}},
+          "decisions": {"type": "array", "items": {"allOf": [{"$ref": "#/definitions/event"}, {
+            "properties": {"reversed": {"type": "boolean"}}}]}},
+          "outside_chatgpt": {"type": "string", "description": "Work that happened outside ChatGPT."},
+          "not_progress_examples": {"type": "array", "items": {"type": "string"},
+            "description": "ChatGPT activity that looked important but was not progress."},
+          "correct_trajectory": {"type": "string"},
+          "confidence": {"enum": ["high", "medium", "low"]}
+        }
+      }
+    }
+  },
+  "definitions": {
+    "event": {
+      "type": "object",
+      "required": ["date"],
+      "properties": {
+        "date": {"type": "string"},
+        "what": {"type": "string"},
+        "title": {"type": "string"},
+        "in_chatgpt": {"enum": ["yes", "no", "both"], "description": "Did this leave a trace in ChatGPT?"}
+      }
+    }
+  }
+}

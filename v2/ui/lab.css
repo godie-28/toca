@@ -1,0 +1,137 @@
+/* Barrerapp V2 · «Instrumentación científica luminosa» — shared tokens and primitives (exploration).
+   Light paper, hard ink, two signal colours (green = progress/confirmed, orange = attention/decision),
+   black instrument wells only where something is measured or an event happens. */
+@font-face { font-family: "Space Grotesk"; src: url("/fonts/SpaceGrotesk-Regular.ttf") format("truetype"); font-weight: 400; }
+@font-face { font-family: "Space Grotesk"; src: url("/fonts/SpaceGrotesk-Medium.ttf") format("truetype"); font-weight: 500; }
+@font-face { font-family: "Space Grotesk"; src: url("/fonts/SpaceGrotesk-Bold.ttf") format("truetype"); font-weight: 700; }
+@font-face { font-family: "Martian Mono"; src: url("/fonts/MartianMono-Variable.ttf") format("truetype"); font-weight: 100 800; }
+
+:root {
+  --paper: #ECEEE9;
+  --paper-2: #E3E6E0;
+  --panel: #FAFBF8;
+  --ink: #0B0D0C;
+  --ink-2: #2E3330;
+  --mute: #6F7671;
+  --faint: #9AA19C;
+  --rule: #CDD2CB;
+  --rule-2: #B7BDB6;
+  --green: #00B85C;
+  --green-hi: #2BFF8A;
+  --green-ink: #006B36;
+  --green-wash: #DDF6E7;
+  --orange: #FF5A1F;
+  --orange-ink: #B83A00;
+  --orange-wash: #FFE7DC;
+  --well: #0C0E0D;
+  --well-2: #161A18;
+  --phosphor: #6BFFA8;
+  --phosphor-dim: #1F5C3A;
+  --amber: #FF8A4C;
+  --sans: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --mono: "Martian Mono", "Cascadia Mono", Consolas, monospace;
+  --emb-ink: var(--ink);
+  --emb-acc: var(--orange);
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --snap: cubic-bezier(.3, 1.4, .5, 1);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--paper);
+  background-image: radial-gradient(rgba(11, 13, 12, .07) 1px, transparent 1.2px);
+  background-size: 12px 12px;
+  color: var(--ink);
+  font: 400 15px/1.45 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+::selection { background: var(--green-hi); color: var(--ink); }
+
+/* ---------- type ---------- */
+.lbl { font: 500 10px/1.2 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--mute); }
+.mono { font-family: var(--mono); font-feature-settings: "zero" 1, "tnum" 1; }
+.num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+
+/* ---------- panels with registration marks ---------- */
+.plate {
+  position: relative; background: var(--panel); border: 1px solid var(--rule);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .8) inset, 0 12px 28px -18px rgba(11, 13, 12, .35);
+}
+.plate::before, .plate::after {
+  content: ""; position: absolute; width: 9px; height: 9px; pointer-events: none;
+  border-color: var(--ink); border-style: solid;
+}
+.plate::before { top: -1px; left: -1px; border-width: 2px 0 0 2px; }
+.plate::after { bottom: -1px; right: -1px; border-width: 0 2px 2px 0; }
+
+.well {
+  background: var(--well); color: #E9EFEA; border-radius: 3px;
+  box-shadow: inset 0 0 0 1px #000, inset 0 2px 10px rgba(0, 0, 0, .8), 0 1px 0 rgba(255, 255, 255, .9);
+}
+
+.hatch { background-image: repeating-linear-gradient(-45deg, transparent 0 5px, rgba(11, 13, 12, .08) 5px 6px); }
+
+/* ---------- keys: physical buttons ---------- */
+.key {
+  --k-bg: var(--panel); --k-fg: var(--ink); --k-edge: var(--ink);
+  position: relative; display: inline-flex; align-items: center; gap: 10px; cursor: pointer;
+  padding: 9px 14px 9px 12px; background: var(--k-bg); color: var(--k-fg);
+  border: 1.5px solid var(--k-edge); border-radius: 4px;
+  box-shadow: 0 3px 0 var(--k-edge); transform: translateY(0);
+  font: 600 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase;
+  transition: transform .08s, box-shadow .08s, background .15s;
+  user-select: none;
+}
+.key:hover { background: color-mix(in srgb, var(--k-bg) 88%, var(--k-edge)); }
+.key:active, .key.pressed { transform: translateY(2px); box-shadow: 0 1px 0 var(--k-edge); }
+.key:focus-visible { outline: 2px solid var(--orange); outline-offset: 3px; }
+.key:disabled { opacity: .4; cursor: default; }
+.key kbd {
+  font: 600 10px/1 var(--mono); min-width: 18px; padding: 3px 4px; text-align: center;
+  border: 1px solid currentColor; border-radius: 3px; opacity: .65;
+}
+.key.go { --k-bg: var(--green); --k-fg: var(--ink); }
+.key.warn { --k-bg: var(--panel); --k-fg: var(--orange-ink); --k-edge: var(--orange-ink); }
+.key.hot { --k-bg: var(--orange); --k-fg: var(--ink); }
+.key.ghost { box-shadow: none; border-color: var(--rule-2); }
+.key.ghost:active { transform: none; }
+.key.sm { padding: 6px 9px; font-size: 10.5px; gap: 7px; box-shadow: 0 2px 0 var(--k-edge); }
+.key.sm.ghost { box-shadow: none; }
+
+/* ---------- chips & meters ---------- */
+.chip {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 8px; border: 1px solid var(--rule-2);
+  border-radius: 999px; font: 500 10.5px/1.3 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-2);
+  background: var(--panel); white-space: nowrap;
+}
+.chip.g { border-color: var(--green-ink); color: var(--green-ink); background: var(--green-wash); }
+.chip.o { border-color: var(--orange-ink); color: var(--orange-ink); background: var(--orange-wash); }
+.chip.k { border-color: var(--ink); background: var(--ink); color: var(--panel); }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); display: inline-block; }
+.dot.g { background: var(--green); box-shadow: 0 0 0 3px rgba(0, 184, 92, .18); }
+.dot.o { background: var(--orange); box-shadow: 0 0 0 3px rgba(255, 90, 31, .18); }
+
+.meter { display: inline-flex; gap: 2px; }
+.meter i { width: 7px; height: 14px; background: var(--paper-2); border: 1px solid var(--rule-2); }
+.meter i.on { background: var(--ink); border-color: var(--ink); }
+.meter.g i.on { background: var(--green); border-color: var(--green-ink); }
+
+/* ---------- inputs ---------- */
+.field {
+  width: 100%; padding: 10px 12px; background: var(--panel); border: 1.5px solid var(--ink); border-radius: 4px;
+  outline: none; box-shadow: inset 0 2px 0 rgba(11, 13, 12, .06);
+}
+.field:focus { border-color: var(--green-ink); box-shadow: 0 0 0 3px rgba(0, 184, 92, .2); }
+.field::placeholder { color: var(--faint); }
+
+/* ---------- scrollbars ---------- */
+* { scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+/* reduced motion (system setting or the in-app switch): no movement at all, final states shown at once */
+.rm *, .rm *::before, .rm *::after { animation: none !important; transition: none !important; }

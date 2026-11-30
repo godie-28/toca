@@ -1,0 +1,19 @@
+# Datos de cada persona: nunca en el repositorio
+/data/
+/config/
+/v2/estado/
+*.db
+*.db-shm
+*.db-wal
+
+# Perfil privado del dueño (si alguien lo crea en su copia)
+pulso/perfil_dueno.py
+
+# Python y compilación
+__pycache__/
+*.pyc
+.venv/
+/.venv-desktop/
+/build/
+/dist/
+*.spec

@@ -1,0 +1,7 @@
+# Only for the desktop shell spike (pulso/desktop/shell.py) and its build. The core app needs no dependencies.
+# python -m venv .venv-desktop && .venv-desktop\Scripts\pip install -r requirements-desktop.txt
+pywebview==6.2.1
+pythonnet==3.2.1
+pystray==0.19.5
+pillow==13.0.0
+pyinstaller==6.22.3

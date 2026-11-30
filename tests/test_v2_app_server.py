@@ -1,0 +1,263 @@
+"""V2 server over a temporary real-mode store: Hoy, Trabajo, Mis proyectos and the control file endpoints."""
+import json
+import os
+import shutil
+import tempfile
+import threading
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+DOC = """# Barrerapp — Archivo de control
+
+<!-- barrerapp-control esquema=1 -->
+
+## Mis proyectos
+
+### Sitio
+- id: project:{site}
+- estado: en desarrollo
+- institución: sin confirmar
+- unidades:
+  - [ ] comprometida · Validar arquitectura
+  - [ ] propuesta · Elegir hero
+"""
+
+
+class ServerTest(unittest.TestCase):
+    KEYS = ("BARRERAPP_REAL_DATA", "BARRERAPP_V2_HOME", "BARRERAPP_CONTROL_FILE", "PULSO_DATA_DIR")
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp(prefix="bv2srv-"))
+        self.saved = {k: os.environ.get(k) for k in self.KEYS}
+        data = self.tmp / "data"
+        data.mkdir()
+        from pulso import db, projects, tasks
+        c = db.connect(data / "pulso.db")
+        self.site = projects.create_manual(c, "Sitio")
+        c.close()
+        tasks.connect(data / "tasks.db").close()
+        self.file = self.tmp / "control.md"
+        self.file.write_text(DOC.format(site=self.site), encoding="utf-8")
+        os.environ.update(BARRERAPP_REAL_DATA=str(data), BARRERAPP_V2_HOME=str(self.tmp / "v2"),
+                          BARRERAPP_CONTROL_FILE=str(self.file))
+        from v2 import server
+        self.app = server.App()
+        self.srv = server._Server(("127.0.0.1", 0), server.make_handler(self.app))
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+    def tearDown(self):
+        self.srv.shutdown()
+        self.srv.server_close()
+        self.app.ctl.close()
+        self.app.store.close()
+        for k, v in self.saved.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def get(self, path):
+        with urllib.request.urlopen(f"http://127.0.0.1:{self.port}{path}") as r:
+            return json.loads(r.read())
+
+    def post(self, path, body, origin=None):
+        h = {"Content-Type": "application/json"}
+        if origin:
+            h["Origin"] = origin
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", json.dumps(body).encode(), h, method="POST")
+        with urllib.request.urlopen(req) as r:
+            return json.loads(r.read())
+
+    def test_each_project_can_choose_its_emblem(self):
+        """2026-11-30: an icon of the library (or none) per project; it wins over the institution emblem everywhere."""
+        st = self.post("/api/app/add_project", {"name": "Casa"})
+        casa = next(p for p in st["projects"] if p["name"] == "Casa")
+        self.assertIsNone(casa["emblem"])
+        st = self.post("/api/app/set_emblem", {"project_id": casa["project_id"], "emblem": "ico:house"})
+        casa = next(p for p in st["projects"] if p["id"] == casa["id"])
+        self.assertEqual((casa["emblem"], casa["institution_key"]), ("ico:house", "ico:house"))
+        self.assertEqual(self.get("/api/hoy/state")["rel"][str(casa["project_id"])]["badge"], "ico:house")   # Hoy too
+        for bad in ("<svg>", "ico:../x", "inventada"):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post("/api/app/set_emblem", {"project_id": casa["project_id"], "emblem": bad})
+        st = self.post("/api/app/set_emblem", {"project_id": casa["project_id"], "emblem": None})   # back to default
+        casa = next(p for p in st["projects"] if p["id"] == casa["id"])
+        self.assertEqual((casa["emblem"], casa["institution_key"]), (None, None))
+        from pulso import db
+        c = db.connect(self.tmp / "data" / "pulso.db")
+        self.assertEqual(c.execute("SELECT COUNT(*) FROM project_emblems").fetchone()[0], 2)        # history kept
+        c.close()
+
+    def test_routines_are_chosen_from_a_list_and_your_own_can_be_added(self):
+        """2026-11-30: the person keeps the routines they want, adds their own (name + icon), removes their own."""
+        from pulso import perfil
+        st = self.get("/api/hoy/state")
+        keys = {r["key"] for r in st["routine_catalog"]}
+        self.assertTrue({"ducha", "cafe", "plantas", "perro", "agua"} <= keys)
+        on = [r["key"] for r in st["routines"]]
+        # the owner keeps his own (plus «Comer», which he asked for); a shared copy starts with the usual few
+        self.assertEqual(on, [k for k, _ in perfil.ROUTINES] + ["comer"] if perfil.ROUTINES else ["ducha", "cafe", "plantas", "comer"])
+        st = self.post("/api/hoy/routine_set", {"key": "agua", "on": True})
+        self.assertIn("agua", [r["key"] for r in st["routines"]])
+        st = self.post("/api/hoy/routine_set", {"key": "ducha", "on": False})
+        self.assertNotIn("ducha", [r["key"] for r in st["routines"]])
+        self.assertIn("ducha", [r["key"] for r in st["routine_catalog"]])                       # still in the list
+        st = self.post("/api/hoy/routine_add", {"title": "Pasear a Luna", "icon": "dog"})
+        mine = next(r for r in st["routines"] if r["title"] == "Pasear a Luna")
+        self.assertEqual((mine["icon"], mine["custom"]), ("dog", True))
+        with self.assertRaises(urllib.error.HTTPError):                                         # same name twice
+            self.post("/api/hoy/routine_add", {"title": "pasear a luna"})
+        with self.assertRaises(urllib.error.HTTPError):                                         # list ones only switch off
+            self.post("/api/hoy/routine_remove", {"key": "cafe"})
+        st = self.post("/api/hoy/routine", {"key": mine["key"]})                                 # one tap → Hoy
+        self.assertIn("Pasear a Luna", [t["title"] for t in st["today"]])
+        st = self.post("/api/hoy/routine_edit", {"key": mine["key"], "title": "Pasear a Luna y a Sol", "icon": "footprints"})
+        self.assertIn(("Pasear a Luna y a Sol", "footprints"), [(r["title"], r["icon"]) for r in st["routines"]])
+        st = self.post("/api/hoy/routine_remove", {"key": mine["key"]})
+        self.assertNotIn(mine["key"], [r["key"] for r in st["routine_catalog"]])
+
+    def test_routine_times_and_routines_that_ask_for_the_rest(self):
+        """2026-11-30: «Comer» 12:00–14:00 comes ready; any routine can get a time; «Reunión con…» asks who."""
+        st = self.get("/api/hoy/state")
+        comer = next(r for r in st["routines"] if r["key"] == "comer")
+        self.assertEqual((comer["at"], comer["until"], comer["icon"]), ("12:00", "14:00", "utensils"))
+        for k in ("reunion", "banco", "llamar", "compra"):
+            self.assertIn(k, [r["key"] for r in st["routine_catalog"]])
+        st = self.post("/api/hoy/routine_time", {"key": "banco", "at": "09:30"})
+        self.assertIn(("09:30", None), [(r["at"], r["until"]) for r in st["routine_catalog"] if r["key"] == "banco"])
+        for bad in ({"at": "25:00"}, {"at": "13:00", "until": "12:00"}, {"until": "12:00"}):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post("/api/hoy/routine_time", {"key": "banco", **bad})
+        st = self.post("/api/hoy/routine_time", {"key": "banco", "at": None})             # time taken away
+        self.assertIn((None, None), [(r["at"], r["until"]) for r in st["routine_catalog"] if r["key"] == "banco"])
+        self.post("/api/hoy/routine_set", {"key": "reunion", "on": True})
+        st = self.post("/api/hoy/routine", {"key": "reunion", "text": "Ana"})
+        self.assertIn("Reunión con Ana", [t["title"] for t in st["today"]])
+        # the app sends the whole sentence as written (the person may rewrite it entirely): kept verbatim
+        self.post("/api/hoy/routine_set", {"key": "cita", "on": True})
+        st = self.post("/api/hoy/routine", {"key": "cita", "text": "Dentista a las 17:00", "exact": True})
+        self.assertIn("Dentista a las 17:00", [t["title"] for t in st["today"]])
+        st = self.post("/api/hoy/routine_edit", {"key": "cita", "title": "Cita médica con…"})          # any name can change
+        self.assertIn("Cita médica con…", [r["title"] for r in st["routines"]])
+        st = self.post("/api/hoy/routine_add", {"title": "Clase de inglés", "icon": "graduation-cap", "at": "18:00", "until": "19:00"})
+        self.assertIn(("Clase de inglés", "18:00", "19:00"), [(r["title"], r["at"], r["until"]) for r in st["routines"]])
+
+    def test_a_task_in_hoy_can_be_edited(self):
+        """2026-11-30: name, project and time of a task already in Hoy; a loose task given a project becomes its unit."""
+        st = self.post("/api/hoy/add", {"title": "Crear piloto de maquina"})
+        t = next(x for x in st["today"] if x["title"] == "Crear piloto de maquina")
+        st = self.post("/api/hoy/edit_task", {"task_id": t["id"], "title": "Crear piloto de máquina"})
+        self.assertIn("Crear piloto de máquina", [x["title"] for x in st["today"]])
+        st = self.post("/api/hoy/edit_task", {"task_id": t["id"], "at": "17:00", "until": "18:30"})
+        t = next(x for x in st["today"] if x["id"] == t["id"])
+        self.assertEqual((t["at"], t["until"]), ("17:00", "18:30"))
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/hoy/edit_task", {"task_id": t["id"], "at": "18:00", "until": "17:00"})
+        casa = next(p for p in self.post("/api/app/add_project", {"name": "Taller"})["projects"] if p["name"] == "Taller")
+        st = self.post("/api/hoy/edit_task", {"task_id": t["id"], "project_id": casa["project_id"]})        # loose → project
+        t = next(x for x in st["today"] if x["id"] == t["id"])
+        self.assertEqual((t["project_id"], bool(t["work_unit_id"])), (casa["project_id"], True))
+        app = self.get("/api/app/state")
+        self.assertIn("Crear piloto de máquina", [u["title"] for p in app["projects"] if p["id"] == casa["id"] for u in p["units"]])
+        st = self.post("/api/hoy/edit_task", {"task_id": t["id"], "title": "Piloto de máquina v2"})       # renames the unit
+        app = self.get("/api/app/state")
+        self.assertIn("Piloto de máquina v2", [u["title"] for p in app["projects"] if p["id"] == casa["id"] for u in p["units"]])
+        with self.assertRaises(urllib.error.HTTPError):                                                  # unit → loose: no
+            self.post("/api/hoy/edit_task", {"task_id": t["id"], "project_id": None})
+        self.post("/api/hoy/routine_set", {"key": "cita", "on": True})
+        st = self.post("/api/hoy/routine", {"key": "cita", "text": "Cita con la dentista", "exact": True, "at": "17:00"})
+        cita = next(x for x in st["today"] if x["title"] == "Cita con la dentista")
+        self.assertEqual((cita["at"], cita["until"]), ("17:00", None))                                   # start only
+
+    def test_new_project_from_mis_proyectos_with_its_own_tasks(self):
+        """Shared copy (2026-11-30): «Nuevo proyecto» creates a root that holds tasks; rename, delete task, delete."""
+        st = self.post("/api/app/add_project", {"name": "  Arreglar   la casa "})
+        casa = next(p for p in st["projects"] if p["name"] == "Arreglar la casa")
+        self.assertEqual(casa["role"], "madre")
+        self.assertIsNone(casa.get("parent"))
+        self.assertIn(casa["id"], st["mothers"])
+        with self.assertRaises(urllib.error.HTTPError):                     # same name twice
+            self.post("/api/app/add_project", {"name": "arreglar la casa"})
+        with self.assertRaises(urllib.error.HTTPError):                     # empty name
+            self.post("/api/app/add_project", {"name": "   "})
+        st = self.post("/api/app/add_unit", {"project_id": casa["project_id"], "title": "Pintar", "state": "committed"})
+        st = self.post("/api/app/add_unit", {"project_id": casa["project_id"], "title": "Error", "state": "committed"})
+        casa = next(p for p in st["projects"] if p["id"] == casa["id"])
+        self.assertEqual([u["title"] for u in casa["units"]], ["Pintar", "Error"])
+        hoy = self.get("/api/hoy/state")                                     # its tasks wait in Hoy's list
+        self.assertIn(str(casa["project_id"]), hoy["rel"])
+        self.assertTrue(hoy["rel"][str(casa["project_id"])]["is_mother"])
+        self.assertEqual({b["title"] for b in hoy["backlog"]}, {"Pintar", "Error"})
+        err = next(u for u in casa["units"] if u["title"] == "Error")
+        self.post("/api/app/do_today", {"work_unit_id": err["id"]})
+        st = self.post("/api/app/discard_unit", {"work_unit_id": err["id"]})  # also leaves Hoy
+        casa = next(p for p in st["projects"] if p["id"] == casa["id"])
+        self.assertEqual([u["title"] for u in casa["units"]], ["Pintar"])
+        self.assertNotIn("Error", [t["title"] for t in self.get("/api/hoy/state")["today"]])
+        with self.assertRaises(urllib.error.HTTPError):                     # a name already in use
+            self.post("/api/app/rename_project", {"project_id": casa["project_id"], "name": "Sitio"})
+        st = self.post("/api/app/rename_project", {"project_id": casa["project_id"], "name": "Casa nueva"})
+        self.assertIn("Casa nueva", [p["name"] for p in st["projects"]])
+        st = self.post("/api/app/delete_project", {"project_id": casa["project_id"]})
+        self.assertNotIn(casa["id"], [p["id"] for p in st["projects"]])
+        self.assertNotIn(casa["id"], st["mothers"])
+        self.assertEqual(self.get("/api/hoy/state")["backlog"], [])
+
+    def test_control_preview_apply_then_screens_keep_the_file_in_step(self):
+        st = self.get("/api/control/status")
+        self.assertTrue(st["valid"])
+        self.assertFalse(st["synced"])
+        pl = self.get("/api/control/plan")
+        keys = [c["key"] for c in pl["changes"] if c["direction"] == "to_app"]
+        r = self.post("/api/control/apply", {"selected": keys})
+        self.assertTrue(r["clean"])
+        app = self.get("/api/app/state")
+        site = next(p for p in app["projects"] if p["id"] == f"project:{self.site}")
+        prop = next(u for u in site["units"] if u["state"] == "proposed")
+        # proposals never go to Hoy; committing is explicit; the file follows
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/app/do_today", {"work_unit_id": prop["id"]})
+        r = self.post("/api/app/commit_unit", {"work_unit_id": prop["id"], "today": True})
+        self.assertEqual(r["control_sync"]["state"], "written")
+        self.assertIn("comprometida · hoy · Elegir hero", self.file.read_text(encoding="utf-8"))
+        hoy = self.get("/api/hoy/state")
+        self.assertTrue(hoy["real"])
+        self.assertEqual([t["title"] for t in hoy["today"]], ["Elegir hero"])
+        done = self.post("/api/hoy/complete", {"task_id": hoy["today"][0]["id"]})
+        self.assertNotEqual(done["reward"]["level"], "cinematic", "1 of 2 committed units is not «alcance completo»")
+        self.assertIn("[x] hecha · Elegir hero", self.file.read_text(encoding="utf-8"))
+        # an independent work task with a label: never a project
+        r = self.post("/api/app/add_task", {"title": "Enviar factura", "label": "Mi Empresa"})
+        self.assertEqual([(t["title"], t["label"]) for t in r["tasks"]], [("Enviar factura", "Mi Empresa")])
+        self.assertEqual(len(r["projects"]), 1)
+
+    def test_manual_edit_pending_is_not_overwritten_by_screen_changes(self):
+        pl = self.get("/api/control/plan")
+        self.post("/api/control/apply", {"selected": [c["key"] for c in pl["changes"] if c["direction"] == "to_app"]})
+        text = self.file.read_text(encoding="utf-8").replace("### Sitio", "### Sitio personal")
+        self.file.write_text(text, encoding="utf-8")
+        site = next(p for p in self.get("/api/app/state")["projects"] if p["name"] == "Sitio")
+        u = next(x for x in site["units"] if x["state"] == "committed")
+        r = self.post("/api/app/do_today", {"work_unit_id": u["id"]})
+        self.assertEqual(r["control_sync"]["state"], "pending")
+        self.assertIn("### Sitio personal", self.file.read_text(encoding="utf-8"))
+
+    def test_invalid_replace_is_refused_and_other_origins_cannot_write(self):
+        r = self.post("/api/control/replace", {"text": "# nada"})
+        self.assertFalse(r["ok"])
+        self.assertIn("### Sitio", self.file.read_text(encoding="utf-8"))
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.post("/api/app/add_task", {"title": "x"}, origin="https://chatgpt.com")
+        self.assertEqual(e.exception.code, 403)
+
+    def test_sandbox_scenarios_are_refused_on_real_data(self):
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/hoy/reset", {"scenario": "vacio"})
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,170 @@
+/* Barrerapp — FINAL CANDIDATE tokens (Figma «Barrerapp Final / Color», F3.1 Luminosity, F10 tokens).
+   Shared by the compact widget and the expanded view. Light is information: only what is alive glows.
+   LOW = everyday rest · MEDIUM = active / progress / pulse / selection · HIGH = events only (≤ 3 s). */
+@font-face { font-family: "Space Grotesk"; src: url("/static/fonts/SpaceGrotesk-Regular.ttf") format("truetype"); font-weight: 400; font-display: block; }
+@font-face { font-family: "Space Grotesk"; src: url("/static/fonts/SpaceGrotesk-Medium.ttf") format("truetype"); font-weight: 500; font-display: block; }
+@font-face { font-family: "Space Grotesk"; src: url("/static/fonts/SpaceGrotesk-Bold.ttf") format("truetype"); font-weight: 700; font-display: block; }
+@font-face { font-family: "Martian Mono"; src: url("/static/fonts/MartianMono-Variable.ttf") format("truetype"); font-weight: 100 800; font-stretch: 75% 112.5%; font-display: block; }
+
+:root {
+  --void: #050A07; --plate: #0B1510; --raised: #12221A; --muted: #1F3629; --strong: #36604A;
+  --g: #6CF08F; --gm: #2E7A4C; --o: #FF8B2B; --oe: #FF5F1F; --amb: #F2C744; --cy: #56D9E3; --dng: #FF4057; --unk: #4D6658;
+  --t1: #EBF6EE; --t2: #9BB7A6; --t3: #6B8B77; --inv: #050A07;
+  --g-rgb: 108 240 143; --o-rgb: 255 139 43; --t1-rgb: 235 246 238;
+
+  --glow-low-g: 0 0 4px rgb(var(--g-rgb) / .35);
+  --glow-med-g: 0 0 2px rgb(var(--g-rgb) / .8), 0 0 8px rgb(var(--g-rgb) / .45);
+  --glow-high-g: 0 0 1px rgb(255 255 255 / .6), 0 0 6px rgb(var(--g-rgb) / .9), 0 0 18px rgb(var(--g-rgb) / .55), 0 0 40px rgb(var(--g-rgb) / .3);
+  --glow-low-o: 0 0 4px rgb(var(--o-rgb) / .35);
+  --glow-med-o: 0 0 2px rgb(var(--o-rgb) / .8), 0 0 8px rgb(var(--o-rgb) / .45);
+  --glow-high-o: 0 0 1px rgb(255 255 255 / .6), 0 0 6px rgb(var(--o-rgb) / .9), 0 0 18px rgb(var(--o-rgb) / .55), 0 0 40px rgb(var(--o-rgb) / .3);
+  --drop-med-g: drop-shadow(0 0 1.5px rgb(var(--g-rgb) / .9)) drop-shadow(0 0 5px rgb(var(--g-rgb) / .45));
+  --drop-med-o: drop-shadow(0 0 1.5px rgb(var(--o-rgb) / .9)) drop-shadow(0 0 5px rgb(var(--o-rgb) / .45));
+
+  --font: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --mono: "Martian Mono", Consolas, monospace;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --ease-in: cubic-bezier(.6, 0, .8, .2);
+  --t-fast: 120ms; --t-mid: 260ms; --t-slow: 420ms;
+  --emb-ink: var(--t1); --emb-acc: var(--o);
+
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; background: transparent; color: var(--t1); font: 400 14px/1.35 var(--font); }
+/* Outside the desktop shell (development in a browser) a neutral desktop backdrop stands in for Windows. */
+html.no-shell body { background: radial-gradient(1200px 700px at 30% 20%, #26352e, #121a16 70%); min-height: 100vh; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; background: none; border: 0; padding: 0; }
+:focus-visible { outline: 1px solid var(--g); outline-offset: 1px; box-shadow: var(--glow-med-g); }
+::selection { background: rgb(var(--o-rgb) / .45); color: var(--t1); }
+.mono { font-family: var(--mono); }
+.quiet { color: var(--t3); }
+
+/* ---------- floating module: an object on the desktop, not a page ---------- */
+.mod {
+  position: relative; color: var(--t1);
+  background: linear-gradient(180deg, #12221A, #09120D);
+  border: 1px solid var(--muted); border-radius: 3px;
+  /* Only opaque pixels outside a module: on a transparent WebView2 window, semi-transparent pixels (soft
+     shadows, halos, veils) are composited over white instead of the desktop. A hard black rim reads as depth. */
+  box-shadow: 0 0 0 1px #000, 3px 3px 0 0 #000;
+}
+.mod::before { /* orange corner marks: the module is a calibrated object */
+  content: ""; position: absolute; inset: -1px; pointer-events: none;
+  background:
+    linear-gradient(var(--o), var(--o)) left top / 9px 1px no-repeat, linear-gradient(var(--o), var(--o)) left top / 1px 9px no-repeat,
+    linear-gradient(var(--o), var(--o)) right top / 9px 1px no-repeat, linear-gradient(var(--o), var(--o)) right top / 1px 9px no-repeat,
+    linear-gradient(var(--o), var(--o)) left bottom / 9px 1px no-repeat, linear-gradient(var(--o), var(--o)) left bottom / 1px 9px no-repeat,
+    linear-gradient(var(--o), var(--o)) right bottom / 9px 1px no-repeat, linear-gradient(var(--o), var(--o)) right bottom / 1px 9px no-repeat;
+  opacity: .8;
+}
+.mod-head {
+  display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 0 6px 0 10px;
+  border-bottom: 1px solid var(--muted); font: 500 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--t3);
+}
+.mod-head .grab { flex: 1; align-self: stretch; display: flex; align-items: center; gap: 8px; cursor: move; min-width: 0; }
+.tag { background: var(--o); color: var(--inv); padding: 3px 6px 2px; font: 600 10px/1 var(--mono); letter-spacing: .12em; }
+.tag.g { background: var(--g); }
+.count { color: var(--t2); font-variant-numeric: tabular-nums; }
+.readout { font: 500 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--t2); }
+
+/* icon buttons (≥ 28 px targets) */
+.ib { width: 28px; height: 28px; display: inline-grid; place-items: center; border-radius: 2px; color: var(--t3); }
+.ib:hover { color: var(--t1); background: rgb(var(--t1-rgb) / .06); }
+.ib[aria-pressed="true"] { color: var(--o); filter: var(--drop-med-o); }
+.ib svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+
+/* priority switch: PROYECTOS | TAREAS */
+.switch { display: inline-flex; border: 1px solid var(--strong); border-radius: 2px; padding: 2px; gap: 2px; }
+.switch span { font: 600 9.5px/1 var(--mono); letter-spacing: .12em; padding: 6px 8px 5px; color: var(--t3); text-transform: uppercase; }
+.switch span.on { background: var(--o); color: var(--inv); box-shadow: var(--glow-low-o); }
+.switch:hover span:not(.on) { color: var(--t1); }
+
+/* ---------- emblem ---------- */
+.emblem { display: inline-block; flex: none; line-height: 0; }
+.emblem svg { display: block; width: 100%; height: 100%; }
+.emblem.e-none { --emb-ink: var(--t3); }
+.emblem.e-badge img { display: block; width: 100%; height: 100%; object-fit: contain; }
+
+/* ---------- progress bar (cells) ---------- */
+.pbar { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pbar .track {
+  position: relative; flex: 1; height: 8px; min-width: 40px;
+  background: repeating-linear-gradient(90deg, var(--muted) 0 6px, transparent 6px 8px);
+}
+.pbar .fill {
+  position: absolute; inset: 0 auto 0 0; max-width: 100%;
+  background: repeating-linear-gradient(90deg, var(--g) 0 6px, transparent 6px 8px);
+  filter: var(--drop-med-g); transition: width var(--t-slow) var(--ease);
+}
+.pbar.c-estimated .fill { /* probable or inferred: the edge fades over the last cells, no number */
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), rgb(0 0 0 / .25));
+          mask-image: linear-gradient(90deg, #000 calc(100% - 24px), rgb(0 0 0 / .25));
+}
+.pbar .limit { position: absolute; right: -6px; top: -3px; bottom: -3px; width: 2px; background: var(--o); box-shadow: var(--glow-low-o); }
+.pbar .plabel { font: 600 10px/1 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--t1); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.pbar.r-unmeasured .track, .pbar.r-unknown .track { height: 2px; background: repeating-linear-gradient(90deg, var(--strong) 0 6px, transparent 6px 10px); }
+.pbar.r-unmeasured .limit { top: -5px; bottom: -5px; opacity: .7; }
+.pbar.r-no_evidence .track { height: 1px; background: repeating-linear-gradient(90deg, var(--muted) 0 2px, transparent 2px 6px); }
+.pbar.unknown .plabel { color: var(--t3); font-weight: 500; }
+
+/* ---------- pulse reading (shape first, colour second) ---------- */
+.pulse { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; --pc: var(--t3); color: var(--pc); }
+.pulse svg { flex: none; overflow: visible; }
+.pulse path { fill: none; stroke: var(--pc); stroke-width: 1.6; stroke-linecap: square; }
+.pulse .plab { font: 600 9.5px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; }
+.pulse.p-progress { --pc: var(--g); } .pulse.p-progress svg { filter: var(--drop-med-g); }
+.pulse.p-activity { --pc: var(--t2); }
+.pulse.p-attention { --pc: var(--o); } .pulse.p-attention svg { filter: var(--drop-med-o); }
+.pulse.p-blocker { --pc: var(--dng); }
+.pulse.p-stalled { --pc: var(--amb); }
+.pulse.p-none path { stroke-dasharray: 2 3; }
+.pulse.stale { opacity: .55; }
+
+/* milestone stamp left by the «Sello de hito» event (decays from HIGH to LOW, no permanent animation) */
+.stamp { display: inline-block; background: var(--o); color: var(--inv); font: 700 9.5px/1 var(--mono); letter-spacing: .1em; padding: 3px 5px 2px; animation: stamp-decay 1.6s var(--ease) both; }
+.stamp.kept { animation: none; box-shadow: var(--glow-low-o); }
+@keyframes stamp-decay { 0% { box-shadow: var(--glow-high-o); transform: scale(1.25); } 30% { transform: scale(1); } 100% { box-shadow: var(--glow-low-o); } }
+
+/* reduced-motion events: a fixed, opaque card inside a module (same meaning, fades only). Its glow is inset:
+   outside a module every pixel must be opaque or fully transparent. */
+.fx-card { position: fixed; z-index: 60; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 8px;
+  min-width: 220px; padding: 20px 28px 18px; text-align: center; pointer-events: none; background: var(--void);
+  border: 1px solid var(--fc); box-shadow: 0 0 0 1px #000, 4px 4px 0 0 #000, inset 0 0 0 1px rgb(0 0 0 / .6), inset 0 0 26px rgb(var(--fc-rgb) / .22);
+  animation: rm-fade 150ms both; --fc: var(--g); --fc-rgb: var(--g-rgb); }
+.fx-card.tone-o { --fc: var(--o); --fc-rgb: var(--o-rgb); }
+.fx-card.out { animation: rm-fade 150ms reverse both; }
+.fx-card-k { font: 600 9.5px/1 var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--fc); }
+.fx-card-t { font: 700 26px/1.1 var(--font); color: var(--t1); text-shadow: var(--glow-med-g); }
+.fx-card.tone-o .fx-card-t { text-shadow: var(--glow-med-o); }
+.fx-card-s { font: 500 10px/1.3 var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--t2); }
+.fx-card-check { font: 700 34px/1 var(--font); color: var(--g); text-shadow: var(--glow-high-g); }
+
+/* reduced-motion rewards: a state change with glow, no movement */
+.fx-flash { position: fixed; z-index: 55; pointer-events: none; animation: fx-flash var(--dur, 600ms) ease-out both; }
+.fx-flash-g { box-shadow: inset 0 0 0 1px var(--g), inset 0 0 24px rgb(var(--g-rgb) / .35); }
+@keyframes fx-flash { 0% { opacity: 0; } 20% { opacity: 1; } 100% { opacity: 0; } }
+/* «Día despejado»: the tasks module briefly reconfigures (lit edge + breath) */
+.mod.day-clear { animation: day-clear 1.4s var(--ease) both; }
+@keyframes day-clear { 0% { border-color: var(--muted); } 30% { border-color: var(--g); box-shadow: 0 0 0 1px #000, 3px 3px 0 0 #000, inset 0 0 0 1px var(--g); transform: scale(1.012); } 100% { border-color: var(--muted); transform: none; } }
+.rm .mod.day-clear { animation: none; border-color: var(--g); }
+
+/* event canvas (cinematic layer) */
+.fx-canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 50; pointer-events: none; }
+.fx-retract .mod { transition: transform var(--t-slow) var(--ease-in); }
+.fx-return .mod { transition: transform 500ms var(--ease); }
+/* SYSTEM WAKE · W2: modules materialise from the centre line, each scanned once */
+.fx-wake .mod { clip-path: inset(50% 0 50% 0); }
+.fx-waking .mod { transition: clip-path 380ms var(--ease); }
+.fx-waking .mod::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(180deg, transparent, rgb(var(--g-rgb) / .10) 48%, rgb(var(--g-rgb) / .55) 50%, transparent 52%);
+  background-size: 100% 220%; animation: wake-scan 520ms var(--ease) both; }
+@keyframes wake-scan { from { background-position: 0 100%; } to { background-position: 0 -20%; } }
+
+/* ---------- reduced motion (html.rm: Windows «Mostrar animaciones» off, or Ajustes → Movimiento reducido) ----------
+   Same meaning, no camera: no sweeps, slices, slides or rotations; only short fades (≤ 150 ms). */
+.rm *, .rm *::before, .rm *::after { transition-property: opacity, color, background-color, box-shadow !important; transition-duration: 150ms !important; }
+.rm .stamp { animation: rm-fade 150ms both; }
+@keyframes rm-fade { from { opacity: 0; } to { opacity: 1; } }

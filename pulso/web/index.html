@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toca</title>
+<link rel="icon" type="image/svg+xml" href="toca.svg">
+<script>if (!/[?&]shell=1/.test(location.search)) document.documentElement.classList.add("no-shell");</script>
+<link rel="stylesheet" href="/static/tokens.css">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main id="main" class="desk exp view-projects">
+  <header class="mod mod-bar top" id="topMod">
+    <span class="grab pywebview-drag-region" title="Arrastra para mover">
+      <span class="sigil" aria-hidden="true"></span><span class="brand">Toca</span>
+    </span>
+    <nav class="daynav" aria-label="Día">
+      <button id="prevDay" class="ib" title="Día anterior"><svg viewBox="0 0 14 14"><path d="M9 2L4 7L9 12"/></svg></button>
+      <span id="dayLabel" class="readout"></span>
+      <button id="nextDay" class="ib" title="Día siguiente"><svg viewBox="0 0 14 14"><path d="M5 2L10 7L5 12"/></svg></button>
+      <button id="todayBtn" class="link" hidden>Volver a hoy</button>
+    </nav>
+    <span id="demoChip" class="demo-chip" hidden>Modo demo · datos ficticios · nada se guarda <button id="demoExit" class="link">Salir</button></span>
+    <button id="candidatesPill" class="pill" hidden></button>
+    <button id="viewToggle" class="switch" title="Cambiar prioridad (Ctrl + .)" aria-label="Cambiar prioridad">
+      <span data-v="projects">Proyectos</span><span data-v="tasks">Tareas</span>
+    </button>
+    <button id="settingsBtn" class="ib" title="Ajustes"><svg viewBox="0 0 14 14"><path d="M2 4H12M2 10H12"/><circle cx="5" cy="4" r="1.6"/><circle cx="9" cy="10" r="1.6"/></svg></button>
+    <button id="compactBtn" class="ib" title="Volver al widget compacto" hidden><svg viewBox="0 0 14 14"><path d="M13 1L8 6M8 2V6H12M1 13L6 8M6 12V8H2"/></svg></button>
+    <button id="hideBtn" class="ib" title="Ocultar (sigue en la bandeja)" hidden><svg viewBox="0 0 14 14"><path d="M2 7H12"/></svg></button>
+  </header>
+
+  <section class="mod projects-block" id="projMod" aria-label="Proyectos">
+    <div class="mod-head"><span class="grab pywebview-drag-region"><span class="tag">Proyectos</span><span id="projCount" class="count"></span><span class="readout dim">Activos</span></span><button id="newProjectBtn" class="btn ghost-add" type="button" title="Crear un proyecto nuevo">+ Proyecto</button></div>
+    <ul id="projects" class="project-grid"></ul>
+    <p id="projectsEmpty" class="quiet note" hidden>No hay proyectos activos.</p>
+    <p id="projectsHint" class="quiet note" hidden></p>
+  </section>
+
+  <section class="mod day-mod" id="dayMod" aria-label="Día">
+    <div class="mod-head"><span class="grab pywebview-drag-region"><span class="tag g">Día</span><span id="dayWeek" class="readout dim"></span></span></div>
+    <div class="day-body">
+      <div class="day-big"><span id="dayNum"></span><span id="dayName" class="readout"></span></div>
+      <dl id="dayStats" class="day-stats"></dl>
+    </div>
+    <p id="dayFresh" class="readout fresh"></p>
+  </section>
+
+  <section class="mod lab-mod" id="labMod" aria-label="Laboratorio de animación" hidden>
+    <div class="mod-head"><span class="grab pywebview-drag-region"><span class="tag">Laboratorio de animación</span><span class="readout dim">Demo</span></span></div>
+    <div id="labBody" class="lab-body"></div>
+  </section>
+
+  <section class="mod tasks-block" id="taskMod" aria-label="Tareas">
+    <div class="mod-head"><span class="grab pywebview-drag-region"><span class="tag g">Hoy</span><span id="taskCount" class="count"></span></span></div>
+    <form id="taskForm" class="task-form">
+      <span class="prompt" aria-hidden="true">›</span>
+      <input id="taskTitle" placeholder="Nueva tarea…" autocomplete="off" maxlength="300" aria-label="Nueva tarea">
+      <button type="button" id="taskImportant" class="ib imp" title="Marcar como importante" aria-label="Importante" aria-pressed="false"><svg viewBox="0 0 14 14"><path d="M7 1L13 7L7 13L1 7Z"/></svg></button>
+      <select id="taskProject" title="Vincular con un proyecto" aria-label="Vincular con un proyecto"></select>
+      <button type="submit" class="btn">Añadir</button>
+    </form>
+    <ul id="tasks" class="tasks"></ul>
+    <div id="suggestBox" class="suggest-box" hidden>
+      <div class="ctx-label">Sugerido para hoy</div>
+      <ul id="suggestions" class="suggestions plainlist"></ul>
+    </div>
+    <details id="historyBox">
+      <summary>Hecho esta semana <span id="historyCount"></span></summary>
+      <ul id="history" class="history"></ul>
+    </details>
+  </section>
+
+  <section id="otherBox" class="mod other-block" hidden aria-label="Otras actividades">
+    <div class="mod-head"><span class="grab pywebview-drag-region"><span class="tag dimtag">Otras actividades</span></span></div>
+    <ul id="other" class="other"></ul>
+  </section>
+</main>
+<div id="resizeGrip" class="resize-grip" title="Arrastra para cambiar el tamaño" hidden></div>
+
+<div id="overlay" class="overlay" hidden>
+  <div class="panel mod" role="dialog" aria-modal="true">
+    <button class="ib close" id="closePanel" title="Cerrar"><svg viewBox="0 0 14 14"><path d="M3 3L11 11M11 3L3 11"/></svg></button>
+    <div id="panelBody"></div>
+  </div>
+</div>
+<script src="/static/iconos.js"></script>
+<script src="/static/emblems.js"></script>
+<script src="/static/emblems_dueno.js"></script>
+<script src="/static/bar.js"></script>
+<script src="/static/fx.js"></script>
+<script src="/static/app.js"></script>
+<script src="/static/demo.js"></script>
+</body>
+</html>

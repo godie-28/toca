@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toca</title>
+<link rel="icon" type="image/svg+xml" href="/hoy-assets/toca.svg">
+<link rel="stylesheet" href="/ui/lab.css">
+<link rel="stylesheet" href="/hoy-assets/hoy.css">
+<link rel="stylesheet" href="/hoy-assets/app.css">
+<link rel="stylesheet" href="/hoy-assets/tree.css">
+<link rel="stylesheet" href="/hoy-assets/theme-dark.css">
+</head>
+<body>
+<header class="bar">
+  <div class="bar-drag pywebview-drag-region" aria-hidden="true"></div>
+  <div class="brand" id="brand" role="button" tabindex="0" title="Cambiar a versión oscura / clara"><span class="mark" aria-hidden="true"></span><span class="name">TOCA</span><span class="ver" id="ver">V2</span></div>
+  <div class="bar-tools" id="bar-tools" hidden>
+    <button type="button" class="key sm ghost theme-btn" id="theme-btn" hidden aria-pressed="false"></button>
+    <button type="button" class="key sm hot upd-btn" id="upd-btn" hidden></button>
+  </div>
+  <nav class="modes" aria-label="Secciones">
+    <button class="mode on" data-mode="hoy">Hoy toca <kbd>H</kbd></button>
+    <button class="mode" data-mode="trabajo">Trabajo <kbd>T</kbd></button>
+    <button class="mode" data-mode="mis">Mis proyectos <kbd>M</kbd></button>
+  </nav>
+  <div class="proto">
+    <span class="chip store" id="store-chip" hidden></span>
+    <label class="lbl" for="scenario" id="scenario-lbl">Escenario</label>
+    <select id="scenario" class="sel"></select>
+    <div class="winctl" id="winctl" hidden>
+      <button type="button" data-win="compact" title="Versión reducida (widget)" aria-label="Versión reducida"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="2.5" y="8.5" width="7" height="5" rx="1"/><path d="M9 3h4v4M13 3 8.5 7.5"/></svg></button>
+      <button type="button" data-win="minimize" title="Minimizar" aria-label="Minimizar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12h10"/></svg></button>
+      <button type="button" data-win="maximize" title="Maximizar" aria-label="Maximizar"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="3" width="10" height="10" rx="1"/></svg></button>
+      <button type="button" data-win="close" class="wc-x" title="Cerrar (sigue en la bandeja)" aria-label="Cerrar"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+    </div>
+  </div>
+</header>
+<div class="win-frame" aria-hidden="true"></div>
+<div class="v2-grip" id="v2-grip" title="Arrastra para cambiar el tamaño" hidden></div>
+<div id="sync-banner" class="sync-banner" hidden role="status"></div>
+
+<main id="view-hoy" class="hoy">
+  <section class="col-main">
+    <div id="focus"></div>
+    <div id="next"></div>
+    <form id="add" class="add plate" autocomplete="off">
+      <span class="plus" aria-hidden="true">+</span>
+      <input id="add-title" class="add-in" placeholder="Añadir una tarea para hoy…" aria-label="Nueva tarea para hoy" enterkeyhint="done">
+      <button type="button" class="add-more" id="add-more" aria-expanded="false" aria-controls="add-opts" title="Asignarla a un proyecto o institución (opcional)">Asignar</button>
+      <button class="key sm go" type="submit">Añadir <kbd>⏎</kbd></button>
+      <div class="add-opts" id="add-opts" hidden>
+        <select id="add-project" class="sel" aria-label="Proyecto (opcional)"></select>
+        <select id="add-label" class="sel" aria-label="Institución (opcional)" hidden></select>
+      </div>
+    </form>
+    <button type="button" class="done-tab" id="done-tab" aria-expanded="false" aria-controls="ledger"></button>
+    <section id="ledger" class="ledger" hidden></section>
+  </section>
+  <aside class="col-side">
+    <section id="day" class="day well"></section>
+    <section id="backlog" class="plate backlog" aria-label="Backlog"></section>
+  </aside>
+</main>
+
+<main id="view-proyectos" class="pv" hidden>
+  <div class="pv-head">
+    <div><div class="lbl">Contexto</div><h1>Proyectos activos</h1></div>
+    <button class="hoy-mini plate" id="hoy-mini" data-mode="hoy"></button>
+  </div>
+  <div id="pv-grid" class="pv-grid"></div>
+  <div id="pv-others" class="pv-others"></div>
+</main>
+
+<main id="view-trabajo" class="wk" hidden></main>
+<main id="view-mis" class="wk" hidden></main>
+
+<aside id="drawer" class="drawer plate" hidden aria-label="Proyecto"></aside>
+<div id="media" class="media plate" hidden role="status"></div>
+<div id="cine" class="cine" hidden role="dialog" aria-modal="true" aria-label="Recompensa"></div>
+<div id="toast" class="toast" role="status"></div>
+
+<script src="/iconos.js"></script>
+<script src="/emblems.js"></script>
+<script src="/emblems_dueno.js"></script>
+<script src="/hoy-assets/hoy.js"></script>
+<script src="/hoy-assets/app.js"></script>
+<script src="/hoy-assets/tree.js"></script>
+</body>
+</html>

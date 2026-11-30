@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "synthetic": true,
+  "annotated_by": "EJEMPLO FICTICIO — no es historia real del dueño",
+  "non_projects": ["Investigación impresoras 3D"],
+  "projects": [
+    {
+      "name": "Proyecto de ejemplo",
+      "aliases": ["Ejemplo app"],
+      "period": {"from": "2026-05", "to": "2026-10"},
+      "expected_status": "active",
+      "objective": "Texto breve del objetivo real.",
+      "milestones": [{"date": "2026-07-15", "title": "Prototipo funcionando con datos reales", "in_chatgpt": "both"}],
+      "progress": [
+        {"date": "2026-06-20", "what": "Login terminado y probado", "in_chatgpt": "yes"},
+        {"date": "2026-07-02", "what": "Diseño aprobado por el cliente en una reunión", "in_chatgpt": "no"}
+      ],
+      "scope_changes": [{"date": "2026-08-01", "change": "added", "what": "Pagos recurrentes", "committed": true, "in_chatgpt": "yes"}],
+      "blockers": [{"date": "2026-08-10", "until": "2026-08-25", "what": "Esperando credenciales del banco", "in_chatgpt": "yes"}],
+      "decisions": [{"date": "2026-06-01", "what": "Usar Firebase", "reversed": false, "in_chatgpt": "yes"}],
+      "outside_chatgpt": "Producción visual en Photoshop y reuniones con el cliente.",
+      "not_progress_examples": ["Dos semanas de lluvia de ideas sobre nombres que no terminó en una decisión."],
+      "correct_trajectory": "Avanzó en junio, alcanzó el prototipo en julio, el alcance creció en agosto y quedó bloqueado dos semanas.",
+      "confidence": "medium"
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Revisión de trayectorias</title>
+<link rel="stylesheet" href="/static/trajectory.css">
+</head>
+<body>
+<main>
+  <header class="top">
+    <a href="/" class="back">← Volver</a>
+    <h1>Revisión de trayectorias <span class="tag">prototipo temporal · ronda 2</span></h1>
+  </header>
+  <p class="intro quiet">Dos modelos del <strong>recorrido hacia el siguiente hito</strong>, sobre la misma historia. No es el
+    diseño final y no cambia ningún dato. Haz clic en el dibujo o en una fila del widget para ver la explicación; haz clic
+    en una marca para ver de qué evento sale.</p>
+
+  <nav class="variants" id="variants" aria-label="Modelo"></nav>
+
+  <div class="layout">
+    <aside class="cases" aria-label="Caso">
+      <h2>Real</h2>
+      <ul id="realCases"></ul>
+      <h2 class="syn-h">Sintético <span class="quiet">(inventado para probar)</span></h2>
+      <ul id="synCases"></ul>
+      <p id="synNote" class="small quiet"></p>
+    </aside>
+
+    <section class="stage">
+      <div id="caseHead"></div>
+      <div id="chart" class="chart" title="Clic: explicación"></div>
+      <div id="inspector" class="inspector small"></div>
+
+      <h2>En el widget compacto <span class="quiet">(fila real de 300 px · todos los casos)</span></h2>
+      <div id="compact" class="compact"></div>
+
+      <details class="events">
+        <summary>Eventos de entrada (los mismos para los dos modelos)</summary>
+        <ol id="eventList" class="small"></ol>
+      </details>
+    </section>
+  </div>
+</main>
+<script src="/static/trajectory.js"></script>
+</body>
+</html>

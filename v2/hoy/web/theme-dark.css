@@ -1,0 +1,167 @@
+/* Barrerapp V2 · dark version (owner's request 2026-11-23): the same app — tree, clock, focus, streak, everything —
+   dressed in V1's style («FINAL CANDIDATE» tokens, pulso/web/tokens.css): void background, green-black plates with a
+   hard black rim and orange corner marks, phosphor green for what is alive, orange for attention.
+   Only colours live here; layout and behaviour stay in lab.css / hoy.css / app.css / tree.css.
+   Switched by clicking the Barrerapp logo (html[data-theme]). */
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #050A07;
+  --paper-2: #0B1510;
+  --panel: #0E1913;
+  --ink: #EBF6EE;
+  --ink-2: #C3D6CA;
+  --mute: #9BB7A6;
+  --faint: #6B8B77;
+  --rule: #1F3629;
+  --rule-2: #36604A;
+  --green: #6CF08F;
+  --green-hi: #6CF08F;
+  --green-ink: #6CF08F;
+  --green-wash: #12301F;
+  --orange: #FF8B2B;
+  --orange-ink: #FF8B2B;
+  --orange-wash: #2A1709;
+  --well: #030604;
+  --well-2: #0B1510;
+  --phosphor: #6CF08F;
+  --phosphor-dim: #2E7A4C;
+  --amber: #FF8B2B;
+  --void: #050A07;
+  --emb-ink: var(--ink);
+  --emb-acc: var(--orange);
+  --glow-g: 0 0 2px rgba(108, 240, 143, .8), 0 0 8px rgba(108, 240, 143, .45);
+  --glow-o: 0 0 2px rgba(255, 139, 43, .8), 0 0 8px rgba(255, 139, 43, .45);
+}
+
+/* ---------- ground and surfaces ---------- */
+html[data-theme="dark"] body {
+  background-color: var(--void);
+  background-image: radial-gradient(1200px 700px at 30% 10%, #13241B, transparent 70%), radial-gradient(rgba(108, 240, 143, .05) 1px, transparent 1.2px);
+  background-size: auto, 12px 12px;
+  background-attachment: fixed;
+}
+html[data-theme="dark"] ::selection { background: rgba(255, 139, 43, .45); color: var(--ink); }
+html[data-theme="dark"] .plate {
+  background: linear-gradient(180deg, #12221A, #09120D);
+  border-color: var(--rule);
+  box-shadow: 0 0 0 1px #000, 3px 3px 0 0 #000;
+}
+html[data-theme="dark"] .plate::before, html[data-theme="dark"] .plate::after { border-color: var(--orange); }
+html[data-theme="dark"] .well { box-shadow: inset 0 0 0 1px #000, inset 0 2px 10px rgba(0, 0, 0, .8), 0 0 0 1px var(--rule); }
+html[data-theme="dark"] .hatch { background-image: repeating-linear-gradient(-45deg, transparent 0 5px, rgba(108, 240, 143, .06) 5px 6px); }
+
+/* ---------- top bar ---------- */
+html[data-theme="dark"] .bar { background: #07100B; border-bottom: 1px solid var(--rule); box-shadow: 0 1px 0 #000; }
+html[data-theme="dark"] .modes { background: #050A07; border-color: var(--rule); }
+html[data-theme="dark"] .mode { color: var(--mute); }
+html[data-theme="dark"] .mode.on { background: #12301F; color: var(--green); box-shadow: inset 0 0 0 1px var(--gm, #2E7A4C); text-shadow: var(--glow-g); }
+
+/* ---------- keys, chips, fields ---------- */
+html[data-theme="dark"] .key { --k-bg: #0E1913; --k-fg: var(--ink); --k-edge: #000; border-color: var(--rule-2); }
+html[data-theme="dark"] .key.go { --k-bg: var(--green); --k-fg: #050A07; --k-edge: #1F5C3A; border-color: var(--green); box-shadow: 0 3px 0 #1F5C3A, 0 0 12px rgba(108, 240, 143, .35); }
+html[data-theme="dark"] .key.go.sm { box-shadow: 0 2px 0 #1F5C3A, 0 0 10px rgba(108, 240, 143, .3); }
+html[data-theme="dark"] .key.hot { --k-bg: var(--orange); --k-fg: #050A07; --k-edge: #8A3A00; border-color: var(--orange); }
+html[data-theme="dark"] .key.warn { --k-bg: #0E1913; --k-edge: var(--orange); }
+html[data-theme="dark"] .key.ghost { border-color: var(--rule-2); }
+html[data-theme="dark"] .chip { background: #0B1510; }
+html[data-theme="dark"] .chip.k { background: var(--green-wash); border-color: var(--green); color: var(--green); }
+html[data-theme="dark"] .dot.g { box-shadow: 0 0 0 3px rgba(108, 240, 143, .18), var(--glow-g); }
+html[data-theme="dark"] .dot.o { box-shadow: 0 0 0 3px rgba(255, 139, 43, .18), var(--glow-o); }
+html[data-theme="dark"] .meter i.on { background: var(--green); border-color: var(--green); }
+html[data-theme="dark"] .field, html[data-theme="dark"] .sel,
+html[data-theme="dark"] input, html[data-theme="dark"] select, html[data-theme="dark"] textarea {
+  background-color: #07100B; color: var(--ink); border-color: var(--rule-2); box-shadow: none;
+}
+html[data-theme="dark"] .field:focus { border-color: var(--green); box-shadow: 0 0 0 3px rgba(108, 240, 143, .2); }
+
+/* ---------- Hoy ---------- */
+html[data-theme="dark"] .focus { box-shadow: 0 0 0 1px #000, 4px 4px 0 0 #000, 0 0 40px -10px rgba(108, 240, 143, .12); }
+html[data-theme="dark"] .f-title { text-shadow: 0 0 18px rgba(235, 246, 238, .08); }
+html[data-theme="dark"] .done-anim .check { background: var(--green); color: #050A07; }
+html[data-theme="dark"] .prop:hover { box-shadow: 4px 4px 0 #000, 0 0 0 1px var(--green); }
+html[data-theme="dark"] .row:hover { background: #12221A; }
+html[data-theme="dark"] .add:focus-within { box-shadow: 0 0 0 2px var(--green), 3px 3px 0 #000; }
+html[data-theme="dark"] .led .ok { color: #050A07; box-shadow: var(--glow-g); }
+html[data-theme="dark"] .toast, html[data-theme="dark"] .snack { background: #12301F; color: var(--green); }
+
+/* ---------- Trabajo / Mis proyectos (gallery + tree) ---------- */
+html[data-theme="dark"] .wcard.quiet { background: #09120D; }
+html[data-theme="dark"] .gx-card { background: linear-gradient(180deg, #12221A, #09120D); box-shadow: 0 0 0 1px #000, 3px 3px 0 0 #000; }
+html[data-theme="dark"] .gx-card:hover, html[data-theme="dark"] .gx-card:focus-visible { box-shadow: 0 0 0 1px var(--orange), 4px 4px 0 0 #000, 0 0 24px -6px rgba(255, 139, 43, .35); }
+html[data-theme="dark"] .led:nth-child(odd) { background: rgba(108, 240, 143, .035); }
+html[data-theme="dark"] .ledger .lh { border-bottom-color: var(--rule-2); }
+
+/* ---------- V1 edges: muted rules instead of white ink lines ---------- */
+html[data-theme="dark"] .prop, html[data-theme="dark"] .gx-card, html[data-theme="dark"] .tv-mini,
+html[data-theme="dark"] .pn-x, html[data-theme="dark"] .u .tick { border-color: var(--rule-2); }
+html[data-theme="dark"] .tv-bar { background: #07100B; border-bottom-color: var(--rule); }
+html[data-theme="dark"] .wcard-kids { border-left-color: var(--rule-2); }
+html[data-theme="dark"] .node .box { fill: #0E1913; stroke: var(--rule-2); }
+html[data-theme="dark"] .node .tog rect { fill: #07100B; stroke: var(--rule-2); }
+html[data-theme="dark"] .node.mother .box { fill: #030604; stroke: var(--acc, var(--orange)); stroke-width: 2; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--acc, #FF8B2B) 55%, transparent)); }
+html[data-theme="dark"] .node.mother .t { fill: var(--ink); }
+html[data-theme="dark"] .tv-mini .mn.mother { fill: var(--acc, var(--orange)); }
+html[data-theme="dark"] .node.add .plus-x { stroke: #050A07; }
+html[data-theme="dark"] .gx-glyph .dot { stroke: var(--rule-2); fill: #0E1913; }
+html[data-theme="dark"] .tv-panel { background: linear-gradient(180deg, #12221A, #09120D); border-color: var(--rule-2); box-shadow: 0 0 0 1px #000, 4px 4px 0 #000; }
+html[data-theme="dark"] .sync-banner.err, html[data-theme="dark"] .ctl-err { background: #2A0E0B; }
+
+/* ---------- backlog, routines, «Hecho hoy» tab ---------- */
+html[data-theme="dark"] .rt { background: #07100B; border-color: var(--rule); }
+html[data-theme="dark"] .rt:hover { border-color: var(--green); box-shadow: 3px 3px 0 #000, 0 0 14px -4px rgba(108, 240, 143, .45); }
+html[data-theme="dark"] .rt-ic { color: var(--green); filter: drop-shadow(0 0 3px rgba(108, 240, 143, .45)); }
+html[data-theme="dark"] .rt-done { background: #07100B; }
+html[data-theme="dark"] .rt-done:hover, html[data-theme="dark"] .done-tab .dt-ok { color: #050A07; }
+html[data-theme="dark"] .bl-add { background: #07100B; border-color: var(--rule-2); }
+html[data-theme="dark"] .bl-u { background: #0B1510; border-color: var(--rule); }
+html[data-theme="dark"] .bl-u:hover { border-color: var(--green); }
+html[data-theme="dark"] .bl-dot { box-shadow: 0 0 6px rgba(108, 240, 143, .6); }
+html[data-theme="dark"] .bl-u.s-proposed .bl-dot { box-shadow: none; }
+html[data-theme="dark"] #view-hoy .col-main.drop-on::after { color: #050A07; }
+html[data-theme="dark"] .done-tab { background: #0B1510; border-color: var(--rule-2); }
+html[data-theme="dark"] .done-tab.empty .dt-ok { background: var(--rule); color: var(--mute); }
+
+/* ---------- two at once + subtasks ---------- */
+html[data-theme="dark"] .chip.k.par { background: var(--orange-wash); color: var(--orange); border-color: var(--orange); text-shadow: var(--glow-o); }
+html[data-theme="dark"] .lane.b { border-top-color: var(--rule-2); }
+html[data-theme="dark"] .sb-ck { background: #07100B; border-color: var(--rule-2); color: #050A07; }
+html[data-theme="dark"] .sb.done .sb-ck { background: var(--green); border-color: var(--green); box-shadow: var(--glow-g); }
+html[data-theme="dark"] .sb-bar { background: #07100B; border-color: var(--rule); }
+html[data-theme="dark"] .sb-bar i { box-shadow: var(--glow-g); }
+html[data-theme="dark"] .subs .sb-in { background: transparent; border-color: transparent; }
+html[data-theme="dark"] .subs .sb-in:focus { border-bottom-color: var(--green); }
+
+/* ---------- ordering «Después» by dragging ---------- */
+html[data-theme="dark"] .next.sorting .row.lift { background: #12221A; box-shadow: 0 0 0 1.5px var(--green), 0 12px 26px -8px #000, 0 0 18px -6px rgba(108, 240, 143, .4); }
+html[data-theme="dark"] .row.lift .r-grip { color: var(--green); }
+html[data-theme="dark"] .focus.drop-focus { outline-color: var(--green); }
+
+/* ---------- shared copy: «Nuevo proyecto», first-run help, delete confirmation ---------- */
+html[data-theme="dark"] .gx-new { border-color: var(--rule-2); }
+html[data-theme="dark"] .gx-new:hover, html[data-theme="dark"] .gx-new:focus-within { border-color: var(--green); box-shadow: 0 0 0 3px rgba(108, 240, 143, .18); }
+html[data-theme="dark"] .gx-new .gx-plus { color: #050A07; box-shadow: var(--glow-g); }
+html[data-theme="dark"] .gx-intro { background: linear-gradient(180deg, #12221A, #09120D); }
+html[data-theme="dark"] .pn-confirm { background: var(--orange-wash); border-color: var(--orange); }
+
+/* ---------- icon picker, routine editor ---------- */
+html[data-theme="dark"] .icon-pick { background: linear-gradient(180deg, #12221A, #09120D); border-color: var(--rule-2); box-shadow: 0 0 0 1px #000, 4px 4px 0 #000; }
+html[data-theme="dark"] .ip-i:hover, html[data-theme="dark"] .ip-i:focus-visible { background: #12221A; }
+html[data-theme="dark"] .ip-i.on { background: var(--green-wash); border-color: var(--green); }
+html[data-theme="dark"] .lnk { color: var(--green); }
+html[data-theme="dark"] .modal-back { background: rgba(0, 0, 0, .62); }
+html[data-theme="dark"] .modal { background: linear-gradient(180deg, #12221A, #09120D); box-shadow: 0 0 0 1px #000, 6px 6px 0 #000; }
+html[data-theme="dark"] .m-f { background: #07100B; }
+html[data-theme="dark"] .rtm-r { background: #0B1510; border-color: var(--rule); }
+html[data-theme="dark"] .rtm-ic, html[data-theme="dark"] .rtm-chip, html[data-theme="dark"] .rtm-tedit { background: #07100B; border-color: var(--rule); }
+html[data-theme="dark"] .rtm-name:focus { background: #07100B; }
+html[data-theme="dark"] .rtm-time.set { color: var(--orange); }
+html[data-theme="dark"] .rtm-chip b { color: var(--green); }
+
+html[data-theme="dark"] .ck-r { color: var(--amber); background: rgba(255, 139, 43, .14); box-shadow: 0 0 0 1px rgba(255, 139, 43, .55), var(--glow-o); }
+html[data-theme="dark"] .rt-at { color: var(--orange); }
+
+html[data-theme="dark"] .tp-btn:hover, html[data-theme="dark"] .tp-btn:focus-visible { background: #12221A; }
+html[data-theme="dark"] .r-at { color: var(--orange); }
+
+html[data-theme="dark"] body.shell .win-frame { border-color: var(--rule-2); box-shadow: inset 0 0 0 1px #000; }
+html[data-theme="dark"] .winctl .wc-x:hover { color: #050A07; }
