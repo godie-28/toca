@@ -35,7 +35,7 @@ jobs:
           export TOCA_TEST_HOME="$(mktemp -d)"
           app="$RUNNER_TEMP/paquete/Toca.app"
           codesign --verify --deep --strict "$app"
-          lipo -verify_arch "${{ matrix.arch }}" "$app/Contents/MacOS/Toca"
+          lipo "$app/Contents/MacOS/Toca" -verify_arch "${{ matrix.arch }}"
           for flag in '--create-task' ''; do
             "$app/Contents/MacOS/Toca" --smoke-test $flag || { cat "$TOCA_TEST_HOME/Toca/Toca.log"; exit 1; }
           done
