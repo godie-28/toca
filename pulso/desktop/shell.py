@@ -57,9 +57,10 @@ def _storage(args) -> dict:
 def _relaunch(extra=()):
     """Start a fresh copy of this app (same arguments) that waits for this process to exit first."""
     import subprocess
-    argv = [a for a in sys.argv[1:] if not a.startswith("--wait-pid")]
+    argv = [a for a in sys.argv[1:] if not a.startswith(("--wait-pid=", "--after-restart="))]
     cmd = [sys.executable] + ([] if getattr(sys, "frozen", False) else [sys.argv[0]]) + argv + list(extra)
-    subprocess.Popen(cmd + [f"--wait-pid={os.getpid()}"], close_fds=True,
+    subprocess.Popen(cmd + [f"--after-restart={os.getpid()}"], close_fds=True,
+                     env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"},
                      creationflags=getattr(subprocess, "DETACHED_PROCESS", 0))
 
 
@@ -317,7 +318,7 @@ def main(argv=None):
     ap.add_argument("--autostart", action="store_true", help="Windows login: open the compact widget")
     ap.add_argument("--no-collector", action="store_true")
     ap.add_argument("--smoke", type=float, help="self-test: open, exercise modes, quit after N seconds")
-    ap.add_argument("--wait-pid", type=int, help=argparse.SUPPRESS)
+    ap.add_argument("--after-restart", "--wait-pid", dest="wait_pid", type=int, help=argparse.SUPPRESS)
     args = ap.parse_args(argv)
     _wait_pid(args.wait_pid)
     if getattr(sys, "frozen", False):                  # after an update: remove the previous version's file
@@ -599,6 +600,7 @@ def main(argv=None):
             report["seconds_to_widget"] = round(time.time() - START, 2)
             time.sleep(1.5)
             report["start_mode"] = ctl.mode
+            report["startup_visible"] = geometry.info(compact)["visible"] or bool(v2win and geometry.info(v2win)["visible"])
             report["widget_rows"] = compact.evaluate_js("document.querySelectorAll('#projects .row').length")
             report["compact"] = geometry.info(compact)
             # both view priorities of the widget: projects (default) and tasks, then back

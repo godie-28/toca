@@ -52,4 +52,5 @@ def current(name: str = VALUE_NAME) -> str | None:
 
 
 def is_enabled(name: str = VALUE_NAME) -> bool:
-    return current(name) is not None
+    # A portable copy may have been moved since the startup entry was created.
+    return (current(name) or "").casefold() == default_command().casefold()

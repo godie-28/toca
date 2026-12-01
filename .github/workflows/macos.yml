@@ -25,10 +25,10 @@ jobs:
           $env:BARRERAPP_LOCAL_ROOT = Join-Path $env:RUNNER_TEMP 'Toca-test'
           $env:BARRERAPP_V2_HOME = Join-Path $env:BARRERAPP_LOCAL_ROOT 'v2'
           $data = New-Item -ItemType Directory -Force (Join-Path $env:BARRERAPP_LOCAL_ROOT 'data')
-          $app = Start-Process -FilePath build/familia/Toca.exe -ArgumentList '--smoke','1' -PassThru -WindowStyle Hidden
+          $app = Start-Process -FilePath build/familia/Toca.exe -ArgumentList '--autostart','--smoke','1' -PassThru -WindowStyle Hidden
           if (!$app.WaitForExit(150000)) { throw 'Toca no terminó la prueba' }
           $report = Get-Content (Join-Path $data.FullName 'shell_smoke.json') -Raw | ConvertFrom-Json
-          if ($report.error -or !$report.compact_button_visible -or !$report.entered_widget -or !$report.returned_to_hoy) {
+          if ($report.error -or !$report.startup_visible -or !$report.compact_button_visible -or !$report.entered_widget -or !$report.returned_to_hoy) {
             $report | ConvertTo-Json -Depth 5
             throw 'Falló el cambio de vista compacta'
           }

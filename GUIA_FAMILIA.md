@@ -11,7 +11,9 @@
 
 Cerrar la ventana no apaga la app: sigue junto al reloj de Windows, en los iconos ocultos (^). Haz clic en su
 icono para volver a abrirla. Para apagarla del todo: clic derecho en el icono → **Salir**.
-Si quieres que se abra sola al encender el ordenador: clic derecho en el icono → **Iniciar con Windows**.
+Para que se abra al entrar en tu cuenta de Windows, haz clic derecho en ese icono y marca **Iniciar con Windows**.
+En **Configuración → Aplicaciones → Inicio**, comprueba que **Toca (familia)** esté activada.
+Si mueves o renombras el ejecutable, ábrelo desde su ubicación definitiva y vuelve a marcar **Iniciar con Windows**.
 
 ## 2. Lo básico
 
