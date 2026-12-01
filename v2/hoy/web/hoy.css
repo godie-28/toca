@@ -489,14 +489,20 @@ body.shell.maxed::before, body.shell.maxed::after { display: none; }
   background: linear-gradient(135deg, transparent 55%, var(--orange) 55% 62%, transparent 62% 72%, var(--orange) 72% 79%, transparent 79%); }
 body.maxed .v2-grip { display: none; }
 
-/* copy shared with someone else: no institutions, no storage chip, no reduced widget (the owner's tools) */
-html[data-simple] #add-label, html[data-simple] #store-chip, html[data-familia] .winctl [data-win="compact"] { display: none !important; }
+html[data-simple] #add-label, html[data-simple] #store-chip { display: none !important; }
+.winctl.compact-only button:not([data-win="compact"]) { display: none; }
 .theme-btn { justify-self: start; white-space: nowrap; }
 .bar-tools { display: flex; gap: 8px; align-items: center; }
 .upd-btn { white-space: nowrap; }
 .upd-notes { font-size: 13px; white-space: pre-wrap; max-height: 140px; overflow-y: auto; }
 html[data-simple] .bar, .bar:has(> .bar-tools:not([hidden])) { grid-template-columns: auto auto 1fr auto; }
 @media (max-width: 1100px) { html[data-simple] .bar { grid-template-columns: auto auto 1fr; } }
+.bar .proto:has(.winctl:not([hidden])) { display: flex; justify-self: end; }
+html[data-simple] .bar:has(.winctl:not([hidden])) { grid-template-columns: auto auto minmax(0,1fr) auto; }
+@media (max-width: 900px) {
+  html[data-simple] .bar:has(.winctl:not([hidden])) { gap: 6px; padding-inline: 10px; }
+  .proto:has(.winctl:not([hidden])) { padding-left: 0; border: 0; }
+}
 
 /* ---------- icon picker (routines, project emblems) ---------- */
 .icon-pick { position: fixed; z-index: 60; padding: 10px; display: grid; gap: 8px; box-shadow: 0 18px 40px -16px rgba(11, 13, 12, .55); }

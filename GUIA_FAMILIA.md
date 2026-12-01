@@ -16,6 +16,10 @@ Si quieres que se abra sola al encender el ordenador: clic derecho en el icono �
 ## 2. Lo básico
 
 **Hoy toca** es la pantalla principal.
+
+Para ver Toca en una ventana angosta, pulsa **Versión reducida** en la esquina superior derecha.
+Usa **Proyectos / Tareas** para alternar lo que ves. Pulsa el botón de las dos flechas para volver a la ventana grande.
+
 - Escribe abajo lo que vas a hacer y pulsa **Intro**. Se pone en «Ahora».
 - Cuando termines, pulsa **Completar**.
 - Si haces dos cosas a la vez, en la lista pulsa **A la vez** sobre la segunda.

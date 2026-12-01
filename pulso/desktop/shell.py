@@ -247,8 +247,9 @@ class ShellApi:
 
     def expand(self, target=None):
         """The widget's «expand» opens Barrerapp V2 (Hoy · Trabajo · Mis proyectos); the classic view stays in the tray."""
-        if self._open_v2 and not target:
-            self._open_v2()
+        from .. import perfil
+        if self._open_v2 and (not target or perfil.FAMILIA):
+            self._open_v2(target)
             return self._ctl.snapshot()
         self._ctl.set_mode("expanded", target)
         return self._ctl.snapshot()
@@ -399,7 +400,7 @@ def main(argv=None):
         ctl.state["face"] = face
         ctl._save()
 
-    def open_v2():
+    def open_v2(target=None):
         if not v2win:
             return ctl.set_mode("expanded")
         ctl.hide()              # the reduced widget steps aside: never both at once
@@ -407,6 +408,8 @@ def main(argv=None):
         v2win.show()
         v2win.restore()
         run_js(v2win, "window.focus(); true")
+        if target:
+            run_js(v2win, f"window.openFromWidget({json.dumps(target)}); true")
 
     def on_v2_closing():
         if quitting.is_set():
@@ -635,6 +638,18 @@ def main(argv=None):
                 time.sleep(2.5)
                 report["v2"]["hoy"] = v2win.evaluate_js("document.querySelector('#focus') ? document.querySelector('#focus').innerText.slice(0, 80) : null")
                 report["v2"]["backlog_routines"] = v2win.evaluate_js("document.querySelectorAll('#backlog .rt').length")
+                button = "document.querySelector('[data-win=compact]')"
+                report["compact_button_visible"] = v2win.evaluate_js(button + ".getBoundingClientRect().width > 0")
+                v2win.evaluate_js(button + ".click(); true")
+                deadline = time.monotonic() + 8
+                while not geometry.info(compact)["visible"] and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                report["entered_widget"] = geometry.info(compact)["visible"] and not geometry.info(v2win)["visible"]
+                compact.evaluate_js("document.querySelector('#expandBtn').click(); true")
+                deadline = time.monotonic() + 8
+                while not geometry.info(v2win)["visible"] and time.monotonic() < deadline:
+                    time.sleep(0.1)
+                report["returned_to_hoy"] = geometry.info(v2win)["visible"] and not geometry.info(compact)["visible"]
                 v2win.evaluate_js("setMode('mis')")
                 time.sleep(2)
                 report["v2"]["mis_projects"] = v2win.evaluate_js(

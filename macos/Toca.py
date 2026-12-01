@@ -34,6 +34,7 @@ def main():
     configure(root)
     from pulso import backup
     from v2 import server
+    from compact import MacViews, start_widget_server
 
     backup.recover_if_broken()
     url, app, srv = server.start_background()
@@ -49,8 +50,19 @@ def main():
 
     worker = threading.Thread(target=backups, daemon=True)
     worker.start()
+    widget_srv = start_widget_server()
     try:
-        window = webview.create_window("Toca", url, width=1000, height=720, min_size=(760, 560))
+        views = MacViews()
+        window = webview.create_window("Toca", url, width=1000, height=720, min_size=(760, 560), js_api=views)
+        widget = webview.create_window("Toca", f"http://127.0.0.1:{widget_srv.server_port}/widget.html?shell=1",
+                                       js_api=views, width=360, height=240, min_size=(320, 150), hidden=True,
+                                       frameless=True, easy_drag=False, transparent=True, resizable=False)
+        views._main, views._widget = window, widget
+        def close_other(other):
+            if other in webview.windows:
+                other.destroy()
+        window.events.closed += lambda: close_other(widget)
+        widget.events.closed += lambda: close_other(window)
         menu = [Menu("Ayuda", [MenuAction("Descargar actualizaciones…", lambda: webbrowser.open(RELEASES))])]
         if testing:
             # CI runs this in two fresh processes against the same temporary store.
@@ -59,7 +71,7 @@ def main():
 
             def check():
                 try:
-                    exercise(window, creating="--create-task" in sys.argv)
+                    exercise(window, widget, creating="--create-task" in sys.argv)
                     passed.append(True)
                 except Exception:
                     logging.exception("Prueba de la ventana")
@@ -71,6 +83,8 @@ def main():
         webview.start(gui="cocoa", menu=menu)
         return 0
     finally:
+        widget_srv.shutdown()
+        widget_srv.server_close()
         stop.set()
         worker.join()
         srv.shutdown()

@@ -975,6 +975,15 @@ function renderPV() {
 }
 
 const VIEWS = ["hoy", "proyectos", "trabajo", "mis"];
+window.openFromWidget = (target) => {
+  if (target && target.project) {
+    const link = S.st?.rel?.[target.project];
+    if (link) openInTree(link.cid, link.mother);
+    else setMode("mis");
+  } else {
+    setMode("hoy");
+  }
+};
 function setMode(m) {
   if (["trabajo", "mis"].includes(m) && S.st && !S.st.real) { toast("Trabajo y Mis proyectos usan tus datos reales (esta es la copia de prueba)"); return; }
   S.mode = m;
@@ -1193,6 +1202,14 @@ document.getElementById("done-tab").addEventListener("click", () => { S.ledgerOp
    minimize, maximize (also double-click on the bar) and close to the tray; the corner grip resizes. Browser: nothing. */
 window.addEventListener("pywebviewready", () => {
   const api = window.pywebview && window.pywebview.api;
+  if (api && api.show_compact) {
+    // macOS supplies the other window controls in its native title bar.
+    const ctl = document.getElementById("winctl");
+    ctl.classList.add("compact-only");
+    ctl.querySelector('[data-win="compact"]').onclick = () => api.show_compact();
+    ctl.hidden = false;
+    return;
+  }
   if (!api || !api.v2_window) return;
   document.body.classList.add("shell");
   const ctl = document.getElementById("winctl");

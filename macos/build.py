@@ -22,6 +22,10 @@ def main():
     from PyInstaller.__main__ import run
     resources = ["v2/hoy/web", "v2/ui", "v2/depurador/web", "pulso/web/fonts", "pulso/web/iconos.js",
                  "pulso/web/emblems.js", "pulso/web/LICENCIA-iconos-lucide.txt"]
+    resources.extend(f"pulso/web/{name}" for name in (
+        "widget.html", "widget.css", "widget-light.css", "widget.js", "tokens.css", "bar.js",
+        "fx.js", "toca-marca.svg", "toca.svg",
+    ))
     flags = []
     for name in resources:
         path = ROOT / name
