@@ -13,11 +13,13 @@ falls back to the defaults. Only these preferences are stored here: never conten
 import json
 import os
 import re
+import threading
 
 from . import config
 
 VIEWS = ("projects", "tasks")
 DEFAULT_VIEW = "projects"
+_write_lock = threading.Lock()
 CHOICES = {"view": VIEWS, "density": ("compact", "normal"), "wake": (True, False), "motion": ("system", "reduced")}
 DEFAULTS = {"view": DEFAULT_VIEW, "density": "compact", "wake": True, "motion": "system", "wake_day": None}
 DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -50,12 +52,13 @@ def update(changes: dict) -> dict:
     for k, v in changes.items():
         if k not in DEFAULTS or not _valid(k, v):
             raise ValueError("Vista desconocida" if k == "view" else f"Preferencia no válida: {k}")
-    prefs = {**load(), **changes}
-    p = path()
-    tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(prefs), encoding="utf-8")
-    os.replace(tmp, p)
-    return prefs
+    with _write_lock:
+        prefs = {**load(), **changes}
+        p = path()
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(prefs), encoding="utf-8")
+        os.replace(tmp, p)
+        return prefs
 
 
 def set_view(view) -> dict:

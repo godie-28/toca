@@ -144,7 +144,7 @@ async function maybeWake() {
   const today = last && last[0].today;
   if (!prefs.wake || !shell() || !today || prefs.wake_day === today) return;
   try { const st = await shell().state(); if (!st.visible || st.mode !== "compact") return; } catch (e) { return; }
-  try { prefs = await setPrefs({ wake_day: today }); } catch (e) { return; }
+  try { await setPrefs({ wake_day: today }); prefs.wake_day = today; } catch (e) { return; }
   FX.wake();
 }
 
