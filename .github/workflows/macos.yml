@@ -74,7 +74,10 @@ jobs:
           ditto "$app" "$HOME/Applications/Toca.app"
           app="$HOME/Applications/Toca.app"
           for flag in '--create-task --verify-login-item' ''; do
-            "$app/Contents/MacOS/Toca" --smoke-test $flag || { cat "$TOCA_TEST_HOME/Toca/Toca.log"; exit 1; }
+            open -n -W --env "TOCA_TEST_HOME=$TOCA_TEST_HOME" --env "GITHUB_ACTIONS=true" "$app" --args --smoke-test $flag
+            cat "$TOCA_TEST_HOME/Toca/Toca.log"
+            test -f "$TOCA_TEST_HOME/Toca/smoke-ok"
+            rm "$TOCA_TEST_HOME/Toca/smoke-ok"
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

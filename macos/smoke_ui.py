@@ -45,22 +45,24 @@ def verify_login_item():
     import os
     import sys
     from pathlib import Path
-    from ServiceManagement import (SMAppService, SMAppServiceStatusEnabled, SMAppServiceStatusNotRegistered,
+    from ServiceManagement import (SMAppService, SMAppServiceStatusEnabled, SMAppServiceStatusNotFound, SMAppServiceStatusNotRegistered,
                                    SMAppServiceStatusRequiresApproval)
     bundle = Path(sys.executable).resolve().parents[2]
     if os.environ.get("GITHUB_ACTIONS") != "true" or bundle != Path.home() / "Applications" / "Toca.app":
         raise RuntimeError("La prueba de registro requiere el paquete de la máquina de CI.")
     service = SMAppService.mainAppService()
-    if service.status() != SMAppServiceStatusNotRegistered:
-        raise RuntimeError("La prueba requiere una cuenta sin un ítem de Toca existente.")
+    initial = service.status()
+    if initial not in (SMAppServiceStatusNotRegistered, SMAppServiceStatusNotFound):
+        raise RuntimeError(f"Existe un ítem de Toca previo en la cuenta de pruebas (estado {initial}).")
     ok, error = service.registerAndReturnError_(None)
     if not ok:
-        raise RuntimeError(f"Registro de inicio de sesión: {error}")
+        raise RuntimeError(f"Registro de inicio de sesión desde el estado {initial}: {error}")
     try:
         status = service.status()
         if status not in (SMAppServiceStatusEnabled, SMAppServiceStatusRequiresApproval):
             raise RuntimeError(f"Estado inesperado del registro de Toca: {status}")
-        print(f"Registro de Toca en macOS: {status}", flush=True)
+        import logging
+        logging.warning("Registro de Toca en macOS: %s → %s", initial, status)
     finally:
         removed, error = service.unregisterAndReturnError_(None)
         if not removed:

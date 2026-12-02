@@ -77,6 +77,7 @@ def main():
                         from smoke_ui import verify_login_item
                         verify_login_item()
                     exercise(window, widget, creating="--create-task" in sys.argv)
+                    (root / "smoke-ok").touch()
                     passed.append(True)
                 except Exception:
                     logging.exception("Prueba de la ventana")
