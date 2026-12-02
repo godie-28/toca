@@ -644,8 +644,9 @@ def main(argv=None):
                 smoke_task = False
                 if args.data_dir:
                     import tempfile
-                    smoke_task = (Path(args.data_dir).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
-                                  and Path(args.data_dir).name == "widget-task-qa")
+                    temp_root = Path(os.environ.get("RUNNER_TEMP") or tempfile.gettempdir()).resolve()
+                    smoke_task = (Path(args.data_dir).resolve() == temp_root / "widget-task-qa"
+                                  and config.data_dir().resolve() == Path(args.data_dir).resolve())
                 def wait_js(win, expression):
                     deadline = time.monotonic() + 15
                     while time.monotonic() < deadline:

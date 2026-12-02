@@ -25,6 +25,7 @@ jobs:
         run: |
           $env:BARRERAPP_LOCAL_ROOT = Join-Path $env:RUNNER_TEMP 'widget-task-qa'
           $env:BARRERAPP_V2_HOME = Join-Path $env:BARRERAPP_LOCAL_ROOT 'v2'
+          $env:BARRERAPP_REAL_DATA = $env:BARRERAPP_LOCAL_ROOT
           $data = New-Item -ItemType Directory -Force $env:BARRERAPP_LOCAL_ROOT
           $app = Start-Process -FilePath build/familia/Toca.exe -ArgumentList '--data-dir', $data.FullName, '--autostart','--smoke','1' -PassThru -WindowStyle Hidden
           if (!$app.WaitForExit(150000)) { throw 'Toca no terminó la prueba' }
