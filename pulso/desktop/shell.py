@@ -249,7 +249,7 @@ class ShellApi:
     def expand(self, target=None):
         """The widget's «expand» opens Barrerapp V2 (Hoy · Trabajo · Mis proyectos); the classic view stays in the tray."""
         from .. import perfil
-        if self._open_v2 and (not target or perfil.FAMILIA):
+        if self._open_v2 and (not target or perfil.FAMILIA or target == {"review": True}):
             self._open_v2(target)
             return self._ctl.snapshot()
         self._ctl.set_mode("expanded", target)
@@ -641,6 +641,12 @@ def main(argv=None):
                 report["v2"]["hoy"] = v2win.evaluate_js("document.querySelector('#focus') ? document.querySelector('#focus').innerText.slice(0, 80) : null")
                 report["v2"]["backlog_routines"] = v2win.evaluate_js("document.querySelectorAll('#backlog .rt').length")
                 button = "document.querySelector('[data-win=compact]')"
+                if api.update_check().get("enabled"):
+                    deadline = time.monotonic() + 12
+                    visible = "document.querySelector('#upd-btn').getBoundingClientRect().width > 0"
+                    while not v2win.evaluate_js(visible) and time.monotonic() < deadline:
+                        time.sleep(0.2)
+                    report["update_button_visible"] = v2win.evaluate_js(visible)
                 report["compact_button_visible"] = v2win.evaluate_js(button + ".getBoundingClientRect().width > 0")
                 v2win.evaluate_js(button + ".click(); true")
                 deadline = time.monotonic() + 8

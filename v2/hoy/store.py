@@ -21,7 +21,7 @@ import time
 from .. import paths
 from . import rutinas
 
-from pulso import db as pdb, institutions, perfil, tasks, timeutil, workunits  # noqa: E402
+from pulso import db as pdb, institutions, jornadas, perfil, tasks, timeutil, workunits  # noqa: E402
 
 SCENARIOS = {"real": "Copia de tus datos", "vacio": "Hoy vacío", "en_marcha": "Día en marcha",
              "textos": "Textos largos"}
@@ -87,7 +87,7 @@ class Store:
         self._open()
         self.meta = {"scenario": scenario, "log": [], "reset_at": time.time()}
         today = timeutil.now()
-        for t in tasks.list_pending(self.tconn):          # every scenario starts from a clean Hoy
+        for t in tasks.list_pending(self.tconn) + tasks.list_pending(self.tconn, tomorrow=True):  # every scenario starts from a clean Hoy
             if t["work_unit_id"]:
                 tasks.unselect(self.tconn, t["id"])
             else:
@@ -132,7 +132,7 @@ class Store:
 
     def _proposals(self, n=3):
         """Up to n open work units of active projects: in progress first, then committed; never already in Hoy."""
-        refs = workunits.today_refs(self.tconn)
+        refs = workunits.today_refs(self.tconn, include_future=True)
         rows = self.conn.execute(
             "SELECT w.*, p.name AS project_name FROM work_units w JOIN projects p ON p.id=w.project_id "
             "WHERE p.status='active' AND p.deleted_at IS NULL AND w.state IN ('in_progress','committed') "
@@ -156,7 +156,7 @@ class Store:
     def backlog(self) -> list[dict]:
         """Open work units waiting outside Hoy (proposed, committed, in progress), of the projects Hoy may show (the six
         mother trees when the server says so). Read-only; grouped by project in the page."""
-        refs = workunits.today_refs(self.tconn)
+        refs = workunits.today_refs(self.tconn, include_future=True)
         rows = self.conn.execute(
             "SELECT w.id, w.title, w.state, w.project_id FROM work_units w JOIN projects p ON p.id=w.project_id "
             "WHERE p.deleted_at IS NULL AND p.status IN ('active','waiting','someday','paused') "
@@ -233,25 +233,6 @@ class Store:
     def _day_start(self):
         return timeutil.day_bounds(timeutil.today())[0]
 
-    def streak(self) -> dict:
-        """Days in a row with at least one task completed (owner's decision 2026-11-23). Read-only: derived from the
-        tasks' own closing time, nothing stored. Today still «in play» does not break it: until midnight the streak
-        counts up to yesterday and says what keeps it alive."""
-        days = {timeutil.local_day(r[0]) for r in self.tconn.execute(
-            "SELECT closed_at FROM tasks WHERE status='done' AND closed_at IS NOT NULL AND is_demo=0")}
-        today = timeutil.today()
-        cur = today if today in days else timeutil.shift_day(today, -1)
-        n = 0
-        while cur in days:
-            n += 1
-            cur = timeutil.shift_day(cur, -1)
-        best, run, prev = 0, 0, None
-        for d in sorted(days):
-            run = run + 1 if prev and timeutil.days_between(prev, d) == 1 else 1
-            best, prev = max(best, run), d
-        week = [timeutil.shift_day(today, -i) in days for i in range(6, -1, -1)]
-        return {"days": n, "today": today in days, "best": best, "week": week}
-
     def state(self) -> dict:
         start = self._day_start()
         projects = self._projects()
@@ -259,9 +240,10 @@ class Store:
         for p in self._projects(("waiting", "paused", "someday", "closed")):
             names.setdefault(p["id"], p)
         pending = workunits.decorate(self.conn, tasks.list_pending(self.tconn))
+        tomorrow = workunits.decorate(self.conn, tasks.list_pending(self.tconn, tomorrow=True))
         done = [t for t in workunits.decorate(self.conn, tasks.history(self.tconn))
                 if t["status"] == "done" and (t["closed_at"] or 0) >= start]
-        for t in pending + done:
+        for t in pending + tomorrow + done:
             p = names.get(t.get("project_id"))
             t["project_name"] = p["name"] if p else None
             t["institution"] = p["institution"] if p else None
@@ -274,10 +256,10 @@ class Store:
                   for p in self._projects(("waiting", "paused", "someday"))]
         return {"scenario": self.meta["scenario"], "scenarios": {} if self.real else SCENARIOS, "real": self.real,
                 "now": timeutil.now(),
-                "today": pending, "parallel": self._parallel(pending), "done": done, "projects": projects,
+                "today": pending, "tomorrow": tomorrow, "parallel": self._parallel(pending), "done": done, "projects": projects,
                 "others": others,
                 "proposals": self._proposals() if not pending else [],
-                "log": self.meta["log"][-30:], "streak": self.streak(),
+                "log": self.meta["log"][-30:], "streak": jornadas.streak(self.tconn),
                 "backlog": self.backlog(), "routines": rutinas.active(self.tconn), "routine_catalog": rutinas.all_(self.tconn),
                 "stats": {"done": len(done), "pending": len(pending),
                           "units_done": sum(1 for t in done if t.get("work_unit_id")),
@@ -288,8 +270,8 @@ class Store:
         workunits.do_today(self.conn, self.tconn, int(wid))
         return self.state()
 
-    def add(self, title, project_id=None, label=None):
-        tasks.create(self.tconn, title, project_id or None, label=label)
+    def add(self, title, project_id=None, label=None, tomorrow=False):
+        tasks.create(self.tconn, title, project_id or None, label=label, tomorrow=tomorrow)
         return self.state()
 
     def new_unit(self, project_id, title, today=True):
@@ -380,9 +362,7 @@ class Store:
             if scope >= 2 and resolved == scope and not after["proposed"]:
                 reward.update(level="cinematic", reason="scope", headline="ALCANCE COMPLETO")
         st = self.state()
-        if not st["today"] and st["stats"]["done"] >= 2 and reward["level"] != "cinematic":
-            reward.update(level="cinematic", reason="clear_day", headline="DÍA DESPEJADO")
-        elif not st["today"] and reward["level"] == "cinematic" and reward.get("reason") == "scope":
+        if not st["today"] and reward.get("reason") == "scope":
             reward["also_clear_day"] = True
         reward["at"] = timeutil.now()
         self.meta["log"].append({k: reward.get(k) for k in ("level", "title", "project_name", "at", "reason")})

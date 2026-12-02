@@ -12,7 +12,7 @@ const ampm = (h) => (h < 12 ? "AM" : "PM");
 const h12 = (h) => (h % 12 || 12);
 const hm = (v) => { if (!v || !H12) return v || ""; const h = +v.slice(0, 2); return h12(h) + v.slice(2, 5) + " " + ampm(h); };
 const hhmm = (ts) => { const d = new Date(ts * 1000); return hm(String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0")); };
-const S = { st: null, mode: "hoy", drawer: null, fresh: {}, dayClosed: false, rm: false };
+const S = { st: null, mode: "hoy", drawer: null, fresh: {}, rm: false };
 /* A copy for someone other than the owner (family / public, 2026-11-30): the server marks the page data-simple.
    Plain words (tarea, proyecto, pendientes), no Trabajo tab, no institutions. The owner's app is unchanged. */
 const SIMPLE = document.documentElement.dataset.simple === "1";
@@ -235,13 +235,13 @@ const Clock = (() => {
     hh.textContent = H12 ? String(h12(d.getHours())) : pad(d.getHours()); ap.textContent = H12 ? ampm(d.getHours()) : ""; mm.textContent = pad(d.getMinutes()); ss.textContent = pad(d.getSeconds());
     sweep.style.transform = `scaleX(${(d.getSeconds() + 1) / 60})`;
     paintNow(d);
-    const key = d.toDateString();
+    const key = d.toDateString() + (d.getHours() >= 18 ? "-pm" : "-am");
     if (key !== day) {
       const first = day === null;
       day = key;
       date.textContent = d.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" });
       node.setAttribute("aria-label", "Hora local");
-      if (!first && S.st) api("state").then((st) => { S.st = st; S.dayClosed = false; render(); });   // a new day: Hoy rolls over
+      if (!first && S.st) api("state").then((st) => { S.st = st; render(); }).catch(err => toast(err.message));
     }
   }
   function run() {
@@ -258,7 +258,7 @@ const Clock = (() => {
 /* ---------- render ---------- */
 function render() {
   if (Clock.refresh) Clock.refresh();
-  renderFocus(); renderNext(); renderAddProjects(); renderLedger(); renderDay(); renderBacklog();
+  renderFocus(); renderNext(); renderAddProjects(); renderLedger(); renderDay(); renderBacklog(); renderPlan();
   if (S.mode === "proyectos") renderPV();
   if (S.drawer) renderDrawer();
   S.fresh = {};
@@ -281,10 +281,10 @@ function renderFocus() {
   box.innerHTML = "";
   const clock = Clock.node();
   if (!t) {
-    if (st.stats.done > 0 && (S.dayClosed || !st.proposals.length)) {
+    if (st.streak.ready || st.streak.today || (st.stats.done > 0 && !st.proposals.length)) {
       const c = el("section", "plate focus clear", `<div class="f-main"><div class="f-head"><span class="chip k">Hoy toca</span><span class="f-ctx">${st.stats.done} resuelta${st.stats.done === 1 ? "" : "s"}</span></div>
-        <h1 class="f-title">${S.dayClosed ? "Día cerrado." : "Día despejado."}</h1>
-        <div class="mute">${S.dayClosed ? "Mañana empieza en blanco." : "Puedes añadir algo más o terminar aquí."}</div></div>`);
+        <h1 class="f-title">${st.streak.today ? "Día cerrado." : "Día despejado."}</h1>
+        <div class="mute">${st.streak.today ? "El día ya cuenta para tu racha." : "Si no quedan pendientes, tu racha avanzará a las 6:00 p. m."}</div></div>`);
       c.append(clock);
       box.append(c);
       return;
@@ -350,7 +350,7 @@ function lane(t, kind, two) {
   const acts = el("div", "f-actions");
   const done = el("button", "key go " + (kind === "a" ? "big" : ""), `<span class="check"></span> Completar${kind === "a" ? " <kbd>Ctrl ⏎</kbd>" : ""}`);
   done.onclick = () => complete(t.id, L, done);
-  acts.append(done);
+  acts.append(done, deferButton(t));
   if (kind === "a" && restTasks().length) { const later = el("button", "key", "Después"); later.title = "Pasa a la siguiente; esta queda en la lista"; later.onclick = () => later_(t.id); acts.append(later); }
   if (!(t.subtasks || []).length && !(S.subOpen && S.subOpen[t.id])) {
     const sb = el("button", "key ghost sb-open", "+ Subtareas");
@@ -457,7 +457,7 @@ function renderNext() {
     const rm = el("button", "key sm ghost", t.work_unit_id ? "Quitar" : "Eliminar"); rm.onclick = () => remove(t.id);
     const ed = el("button", "key sm ghost r-edit", "✎"); ed.title = "Editar nombre, proyecto u hora"; ed.setAttribute("aria-label", "Editar " + t.title);
     ed.onclick = (e) => openTaskEditor(e.currentTarget, t, "title");
-    acts.append(ed, now, both, rm);
+    acts.append(ed, now, both, deferButton(t), rm);
     r.append(el("span", "r-grip", ""), tick, info, acts);
     wrap.append(r);
   }
@@ -575,13 +575,14 @@ function renderLedger() {
 
 function renderDay() {
   const st = S.st, done = st.stats.done, pend = st.stats.pending, total = done + pend;
-  const msg = total === 0 ? "Elige algo para empezar" : pend === 0 ? (S.dayClosed ? "Día cerrado" : "Día despejado") : pend === 1 ? "Queda 1 para despejar el día" : `Quedan ${pend}`;
+  const msg = st.streak.today ? "Día cerrado" : st.streak.ready ? "Listo para las 6:00 p. m." : total === 0 ? "Elige algo para empezar" : pend === 0 ? (st.streak.today ? "Día cerrado" : "Día despejado") : pend === 1 ? "Queda 1 para despejar el día" : `Quedan ${pend}`;
   let cells = "";
   for (let i = 0; i < Math.max(total, 1); i++) cells += `<i class="${i < done ? "on" : ""}${S.fresh.cell && i === done - 1 ? " fresh" : ""}${i === done && pend ? " next" : ""}"></i>`;
   const sub = [];
   if (st.stats.units_done) sub.push(`${st.stats.units_done} ${st.stats.units_done === 1 ? W("es unidad", "es tarea") : W("son unidades", "son tareas")} de proyecto`);
   if (st.stats.projects_advanced) sub.push(`${st.stats.projects_advanced} proyecto${st.stats.projects_advanced === 1 ? " avanzó" : "s avanzaron"}`);
-  $("#day").innerHTML = `<div class="d-top"><span class="lbl">Avance de hoy</span><span class="d-msg${pend === 0 && done ? " clear" : ""}">${msg}</span></div>
+  const badge = st.streak.badges.find(b => b.name === st.streak.category);
+  $("#day").innerHTML = `<div class="d-top"><span class="d-heading"><span class="lbl">Avance de hoy</span>${badge ? badgeImage(badge, true) : ""}</span><span class="d-msg${pend === 0 && done ? " clear" : ""}">${msg}</span></div>
     <div class="d-read"><span class="d-big${S.fresh.cell ? " bump" : ""}">${String(done).padStart(2, "0")}</span><span class="d-of">de ${total} elegida${total === 1 ? "" : "s"} · completada${done === 1 ? "" : "s"}</span></div>
     <div class="d-cells" aria-hidden="true">${cells}</div>
     ${sub.length ? `<div class="d-sub">De las completadas: ${sub.join(" · ")}</div>` : ""}
@@ -589,20 +590,176 @@ function renderDay() {
   $("#day").setAttribute("aria-label", `Hoy: ${done} de ${total} completadas. ${msg}${st.streak ? ". Racha: " + st.streak.days + " días" : ""}`);
 }
 
-/* Streak: days in a row with at least one completed task, read from history (nothing stored). The bump plays only
-   at the moment today joins the streak (first completion of the day), never on reload. */
-function streakHtml(k) {
-  if (!k) return "";
-  const lit = S.lastStreakToday === false && k.today;
-  S.lastStreakToday = k.today;
-  const names = ["L", "M", "X", "J", "V", "S", "D"], dow = (new Date().getDay() + 6) % 7;
-  const dots = k.week.map((on, i) => `<i class="${on ? "on" : ""}${i === 6 ? " td" : ""}${lit && i === 6 ? " fresh" : ""}" title="${names[(dow - 6 + i + 7) % 7]}"></i>`).join("");
-  const note = k.today ? (k.days === 1 ? "Empieza hoy" : `Hoy ya cuenta${k.best > k.days ? ` · récord ${k.best}` : k.days >= 2 ? " · tu mejor racha" : ""}`)
-    : k.days ? `1 tarea hoy la lleva a ${k.days + 1}` : "1 tarea hoy la empieza";
-  return `<div class="d-streak${k.today ? " live" : ""}"><span class="lbl">Racha</span>
-    <span class="ds-n${lit ? " bump" : ""}">${k.days}</span><span class="ds-u">día${k.days === 1 ? "" : "s"}</span>
-    <span class="ds-wk" aria-hidden="true">${dots}</span><span class="ds-note">${note}</span></div>`;
+function badgeImage(badge, mini) {
+  const file = badge.icon + (mini ? ".mini" : "");
+  const theme = document.documentElement.dataset.theme === "dark" ? "oscuro" : "claro";
+  const size = mini ? 28 : 192;
+  return `<img class="streak-badge" data-badge-file="${file}" src="/hoy-assets/insignias/${file}.${theme}.png" width="${size}" height="${size}" alt="${mini ? esc(badge.name) : ""}"${mini ? ` title="${esc(badge.name)}"` : ""}>`;
 }
+
+function streakGoal(k) {
+  const next = k.badges.find(b => b.start > k.days);
+  const goal = (next || k.badges[k.badges.length - 1]).start;
+  const left = goal - k.days;
+  const hint = next ? `${left === 1 ? "Falta 1 día" : `Faltan ${left} días`} para ${next.name}` : "Alcanzaste la categoría más alta";
+  return { goal, hint };
+}
+
+function badgeProgress(k) {
+  const { goal, hint } = streakGoal(k);
+  const count = `${k.days} ${k.days === 1 ? "día" : "días"}`;
+  return `<span class="badge-progress">
+    <span class="badge-readout"><span class="badge-title"><b>${esc(k.category || "Sin insignia")}</b><span>${count}</span></span>
+    <progress aria-label="${esc(hint)}" max="${goal}" value="${Math.min(k.days, goal)}"></progress>
+    <span class="badge-next">${esc(hint)}</span></span></span>`;
+}
+
+function streakHtml(k) {
+  const dots = k.week.map((on, i) => `<i class="${on ? "on" : ""}${i === 6 ? " td" : ""}"></i>`).join("");
+  const note = k.today ? "Hoy ya cuenta" : k.ready ? "Tu día contará a las 6:00 p. m." : k.evening ? "Termina o pasa a mañana lo pendiente" : "El día se cierra a las 6:00 p. m.";
+  return `<button type="button" id="streak-module" class="d-streak${k.today ? " live" : ""}" aria-haspopup="dialog" aria-controls="streak-history">
+    <span class="lbl">Racha</span><span class="ds-wk" aria-hidden="true">${dots}</span>${badgeProgress(k)}
+    <span class="ds-note">${note}</span><span class="ds-history">Ver historial ↗</span></button>`;
+}
+
+const dayLabel = (iso) => new Date(iso + "T12:00:00").toLocaleDateString("es", {
+  weekday: "long", day: "numeric", month: "long", year: "numeric"
+});
+
+function renderPlan() {
+  const k = S.st.streak;
+  const date = new Date(k.date + "T12:00:00");
+  date.setDate(date.getDate() + 1);
+  $("#tomorrow-date").textContent = date.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" });
+  const list = $("#tomorrow-list");
+  list.replaceChildren();
+  for (const t of S.st.tomorrow) {
+    const row = el("div", "plan-row");
+    row.append(el("div", "", `<strong>${esc(t.title)}</strong>${t.project_name || t.at ? `<small>${esc([t.project_name, t.at && hm(t.at)].filter(Boolean).join(" · "))}</small>` : ""}`));
+    const back = el("button", "key sm ghost", "Traer a hoy");
+    back.onclick = () => scheduleTasks([t.id], false, k.date);
+    row.append(back);
+    list.append(row);
+  }
+  if (!list.childElementCount) list.append(el("p", "mute", "Todavía no hay tareas para mañana."));
+  $("#streak-module").onclick = openHistory;
+  if ($("#streak-history").open) renderHistory(k);
+  const due = k.evening && !k.today && S.st.today.some(t => !t.is_demo);
+  $("#review-reminder").hidden = !due;
+  if ($("#plan-review").open && (!due || S.reviewDate !== k.date)) $("#plan-review").close();
+  if (due && !document.hidden && !document.querySelector("dialog[open]") && S.askedOn !== k.date) openReview();
+  const advance = k.advance;
+  if (advance && !document.hidden && S.shownAdvance !== advance.date) {
+    S.shownAdvance = advance.date;
+    const box = $("#streak-moment");
+    box.innerHTML = `<span class="lbl">Racha lograda · ${esc(advance.category)}</span><strong>${advance.days} ${advance.days === 1 ? "día" : "días"} de racha</strong><small>${dayLabel(advance.date)}</small>`;
+    box.hidden = false;
+    $("#streak-module").classList.add("advanced");
+    clearTimeout(S.momentTimer);
+    S.momentTimer = setTimeout(() => { box.hidden = true; }, 5500);
+    api("seen_streak", { day: advance.date }).catch(() => {});
+  }
+}
+
+function historyRequirement(badge, following) {
+  if (badge.start === 1) return "Confirma tu primer día de racha.";
+  if (following?.start === badge.start + 1) return `Confirma ${badge.start} días seguidos.`;
+  return following
+    ? `Confirma ${badge.start} días seguidos. La llevas hasta el día ${following.start - 1}.`
+    : `Confirma ${badge.start} días seguidos para alcanzar la categoría más alta.`;
+}
+
+function renderHistory(k) {
+  const current = k.badges.find(badge => badge.name === k.category);
+  const featured = current || k.badges[0];
+  const following = k.badges[k.badges.indexOf(featured) + 1];
+  const { goal, hint } = streakGoal(k);
+  const count = `${k.days} ${k.days === 1 ? "día" : "días"} de racha`;
+  $("#history-summary").innerHTML = `<article class="history-feature"${current ? ' aria-current="step"' : ""}>
+    <div class="feature-art">${badgeImage(featured, false)}</div>
+    <div class="feature-copy">
+      <span class="feature-status">${current ? "✓ Tu insignia actual" : "Tu primera insignia"}</span>
+      <h3>${esc(featured.name)}</h3>
+      <p class="feature-requirement">${historyRequirement(featured, following)}</p>
+      <div class="feature-progress">
+        <span>${count}${current ? "" : " · Sin insignia"}</span>
+        <progress max="${goal}" value="${Math.min(k.days, goal)}" aria-label="${esc(hint)}"></progress>
+        <strong>${esc(hint)}</strong>
+      </div>
+    </div></article>`;
+  $("#history-tiers").innerHTML = k.badges.map((badge, i) => {
+    if (badge === featured) return "";
+    return `<li><div class="tier-art">${badgeImage(badge, false)}</div>
+      <h4>${esc(badge.name)}</h4><p>${historyRequirement(badge, k.badges[i + 1])}</p></li>`;
+  }).join("");
+  $("#history-best").textContent = `Mejor racha · ${k.best} ${k.best === 1 ? "día" : "días"}`;
+  const months = new Map();
+  for (const day of k.history) {
+    const month = day.slice(0, 7);
+    if (!months.has(month)) months.set(month, []);
+    months.get(month).push(day);
+  }
+  $("#history-days").innerHTML = Array.from(months, ([month, days]) => {
+    const heading = new Date(month + "-01T12:00:00").toLocaleDateString("es", {month: "long", year: "numeric"});
+    return `<h4>${heading}</h4><ul>${days.map(day => {
+      const weekday = new Date(day + "T12:00:00").toLocaleDateString("es", {weekday: "short"});
+      return `<li><time datetime="${day}" aria-label="${dayLabel(day)}" title="${dayLabel(day)}"><span>${weekday}</span><b>${Number(day.slice(-2))}</b></time></li>`;
+    }).join("")}</ul>`;
+  }).join("") || "<p>Tu primer día aparecerá aquí cuando lo confirmes.</p>";
+}
+
+function openHistory() {
+  renderHistory(S.st.streak);
+  $("#streak-history").showModal();
+  $("#streak-history").scrollTop = 0;
+}
+
+function openReview() {
+  const k = S.st.streak;
+  S.reviewDate = S.askedOn = k.date;
+  $("#review-list").innerHTML = S.st.today.filter(t => !t.is_demo).map(t => `<label><input type="checkbox" value="${t.id}"><span>${esc(t.title)}</span></label>`).join("");
+  $("#review-apply").disabled = true;
+  $("#review-error").textContent = "";
+  $("#plan-review").showModal();
+}
+
+async function scheduleTasks(ids, tomorrow, day) {
+  try {
+    S.st = await api("schedule", { ids, tomorrow, day });
+  } catch (error) {
+    if ($("#plan-review").open) $("#review-error").textContent = error.message;
+    else toast(error.message);
+    return;
+  }
+  if ($("#plan-review").open) $("#plan-review").close();
+  render();
+  toast(tomorrow ? (ids.length === 1 ? "Tarea guardada para mañana" : `${ids.length} tareas guardadas para mañana`) : "De vuelta en Hoy toca");
+}
+
+function deferButton(t) {
+  const btn = el("button", "key sm ghost", "Para mañana");
+  btn.onclick = () => scheduleTasks([t.id], true, S.st.streak.date);
+  return btn;
+}
+
+$("#tomorrow-add").onsubmit = async (e) => {
+  e.preventDefault();
+  const field = $("#tomorrow-title"), title = field.value.trim();
+  if (!title) return field.focus();
+  try { S.st = await api("add", { title, tomorrow: true }); }
+  catch (error) { return toast(error.message); }
+  field.value = ""; render(); field.focus();
+};
+$("#review-open").onclick = openReview;
+$("#review-later").onclick = () => $("#plan-review").close();
+$("#review-list").onchange = () => { $("#review-apply").disabled = !$("#review-list input:checked"); };
+$("#review-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const ids = Array.from(document.querySelectorAll("#review-list input:checked"), input => Number(input.value));
+  if (ids.length) await scheduleTasks(ids, true, S.reviewDate);
+};
+$("#history-close").onclick = () => $("#streak-history").close();
+$("#streak-history").addEventListener("close", () => $("#streak-module")?.focus({preventScroll:true}));
 
 /* Backlog (owner's request 2026-11-23): what waits outside Hoy, always at hand. Routines first (one tap → Hoy, the
    check → already done), then a quick capture into any branch, then the open units of each branch. Everything can be
@@ -827,7 +984,7 @@ function renderBacklog() {
       try { S.st = await api("new_unit", { project_id: +sel.value, title, today }); } catch (e) { return toast("No se pudo guardar: " + e.message); }
       f.querySelector("#bl-title").value = "";
       S.fresh.branch = +sel.value;
-      S.dayClosed = false;
+
       toast(today ? "Guardada y en Hoy toca" : "Guardada en " + name);
       render();
       const i = $("#bl-title"); if (i) { i.value = ""; i.focus(); }
@@ -871,7 +1028,7 @@ function renderBacklog() {
 async function routine(key, done, text, exact, at) {
   let res;
   try { res = await api("routine", { key, done, text: text || null, exact: !!exact, at: at || null }); } catch (e) { return toast("No se pudo: " + e.message); }
-  S.dayClosed = false;
+
   if (done) {
     S.st = res.state;
     S.fresh = { done: res.reward.task_id, cell: true, routine: key };
@@ -974,9 +1131,12 @@ function renderPV() {
   $("#pv-others").innerHTML = st.others.length ? `<span class="lbl">En espera / pausa:</span>${st.others.map((o) => `<span class="chip">${esc(o.name)}</span>`).join("")}` : "";
 }
 
-const VIEWS = ["hoy", "proyectos", "trabajo", "mis"];
-window.openFromWidget = (target) => {
-  if (target && target.project) {
+const VIEWS = ["hoy", "manana", "proyectos", "trabajo", "mis"];
+window.openFromWidget = async (target) => {
+  if (target && target.review) {
+    await setMode("hoy");
+    if (!$("#review-reminder").hidden && !$("#plan-review").open) openReview();
+  } else if (target && target.project) {
     const link = S.st?.rel?.[target.project];
     if (link) openInTree(link.cid, link.mother);
     else setMode("mis");
@@ -991,7 +1151,7 @@ function setMode(m) {
   for (const v of VIEWS) $("#view-" + v).hidden = m !== v;
   if (m === "proyectos") renderPV();
   if (["trabajo", "mis"].includes(m) && typeof showApp === "function") showApp(m);
-  if (m === "hoy" && S.st && S.st.real) api("state").then((st) => { S.st = st; render(); });
+  if ((m === "hoy" || m === "manana") && S.st) return api("state").then((st) => { S.st = st; render(); });
 }
 
 /* ---------- actions ---------- */
@@ -1090,11 +1250,9 @@ function showCine(r) {
       <div><div class="lbl">Proyectos avanzados</div><div class="v o">${String(st.stats.projects_advanced).padStart(2, "0")}</div></div></div>
     <div class="c-list">${st.done.slice(0, 8).map((t, i) => `<div style="animation-delay:${(0.5 + i * 0.07).toFixed(2)}s"><span class="tm">${hhmm(t.closed_at)}</span><span class="ok"></span><span>${esc(t.title)}</span><span class="pj">${esc(t.project_name || "")}</span></div>`).join("")}</div>
     ${advanced.length ? `<div class="c-embs">${advanced.map((t) => `<span class="emblem" title="${esc(t.project_name)}">${emb(badgeOf(t), 40, { ink: "#E9EFEA", acc: "#FF8A4C" })}</span>`).join("")}</div>` : ""}
-    <div class="c-acts"><button class="key go" id="c-end">Terminar el día</button><button class="key" id="c-go">Seguir trabajando</button></div>
+    <div class="c-acts"><button class="key go" id="c-go">Continuar</button></div>
   </div><div class="c-hint">Esc · continuar</div>`;
-  const close = (end) => { c.hidden = true; c.innerHTML = ""; if (end) { S.dayClosed = true; render(); } };
-  $("#c-end").onclick = () => close(true);
-  $("#c-go").onclick = () => close(false);
+  $("#c-go").onclick = () => { c.hidden = true; c.innerHTML = ""; };
   setTimeout(() => $("#c-go") && $("#c-go").focus(), S.rm ? 0 : 900);
 }
 
@@ -1123,7 +1281,7 @@ $("#add").onsubmit = async (e) => {
   $("#add-title").value = "";
   $("#add-project").value = ""; $("#add-label").value = "";
   addOpts(false);
-  S.dayClosed = false;
+
   toast("Añadida a Hoy toca");
   render();
   $("#add-title").focus();
@@ -1132,15 +1290,16 @@ document.querySelectorAll(".mode[data-mode]").forEach((b) => b.onclick = () => s
 $("#hoy-mini").onclick = () => setMode("hoy");
 $("#scenario").onchange = async (e) => {
   S.st = await api("reset", { scenario: e.target.value });
-  S.dayClosed = false; closeDrawer();
+   closeDrawer();
   toast("Escenario: " + S.st.scenarios[S.st.scenario] + " (copia aislada)");
   render();
 };
 /* «Movimiento: normal / reducido» was removed (owner, 2026-11-30): the app always animates. S.rm stays false. */
 document.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog[open]")) return;
   if (!$("#cine").hidden) { if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); ($("#c-go") || {}).click?.(); } return; }
   if (e.key === "Escape") { if (S.drawer) return closeDrawer(); if (!$("#media").hidden) return ($("#m-close") || {}).click?.(); }
-  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && S.st.today[0]) { e.preventDefault(); const f = $(".focus .lane.a"); return complete(S.st.today[0].id, f, f.querySelector(".key.go")); }
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && S.mode === "hoy" && S.st.today[0]) { e.preventDefault(); const f = $(".focus .lane.a"); return complete(S.st.today[0].id, f, f.querySelector(".key.go")); }
   if (e.target.matches("input, select, textarea")) return;
   const k = e.key.toLowerCase();
   if (k === "h") setMode("hoy");
@@ -1166,6 +1325,7 @@ document.addEventListener("keydown", (e) => {
     $("#backlog").setAttribute("aria-label", "Pendientes");
   }
   render();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) renderPlan(); });
   Clock.start();
   if (typeof appBoot === "function") appBoot(S.st.real);
 })();
@@ -1186,6 +1346,9 @@ document.addEventListener("keydown", (e) => {
   const flip = () => {
     const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
     document.documentElement.dataset.theme = next;
+    for (const img of document.querySelectorAll("img[data-badge-file]")) {
+      img.src = "/hoy-assets/insignias/" + img.dataset.badgeFile + "." + (next === "dark" ? "oscuro" : "claro") + ".png";
+    }
     label();
     fetch("/api/ui/theme", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ theme: next }) }).catch(() => {});
   };
@@ -1239,35 +1402,47 @@ window.addEventListener("pywebviewready", () => {
   grip.addEventListener("pointercancel", end);
 });
 
-/* «Actualizar app» (owner's request 2026-11-30): the one-file shared edition asks GitHub, through the desktop shell,
-   whether a newer version exists (at start and every 6 hours). If so, a button offers it; one press downloads it,
-   checks it, swaps the file and restarts. The data is not touched. Copies that cannot update show nothing. */
+/* La edición familiar consulta el canal estable al abrir, a petición y cada seis horas. */
 (function updates() {
   const btn = document.getElementById("upd-btn");
-  let info = null;
-  const shellApi = () => (window.pywebview && window.pywebview.api && window.pywebview.api.update_check ? window.pywebview.api : null);
-  async function check() {
-    const a = shellApi();
-    if (!a) return;
-    try { info = await a.update_check(); } catch (e) { return; }
-    const show = !!(info && info.available);
-    btn.hidden = !show;
-    if (show) {
-      document.getElementById("bar-tools").hidden = false;
-      btn.textContent = `Actualizar a ${info.latest}`;
-      btn.title = `Hay una versión nueva (${info.latest}); tienes la ${info.current}.`;
-    }
+  const shellApi = () => window.pywebview?.api?.update_check ? window.pywebview.api : null;
+  let info;
+  let pending;
+  function check() {
+    const api = shellApi();
+    if (!api) return Promise.resolve();
+    if (pending) return pending;
+    pending = api.update_check().then(result => {
+      info = result;
+      btn.hidden = !info?.enabled;
+      if (!btn.hidden) {
+        document.getElementById("bar-tools").hidden = false;
+        btn.textContent = info.available ? `Actualizar a ${info.latest}` : "Buscar actualización";
+        btn.title = info.available ? `Tienes Toca ${info.current}` : "Consultar la última versión en GitHub";
+      }
+    }).catch(() => { if (info) info = { ...info, available: false, error: true }; })
+      .finally(() => { pending = null; });
+    return pending;
   }
-  btn.onclick = () => {
+  btn.onclick = async () => {
+    if (!info?.available) {
+      btn.disabled = true;
+      try { await check(); } finally { btn.disabled = false; }
+      if (!info?.available) {
+        toast(info?.error ? "No se pudo consultar GitHub. Vuelve a intentarlo." : `Toca ${info?.current} está al día.`);
+        return;
+      }
+    }
     closeIconPicker();
+    const mac = info.installer === "mac";
     const pop = el("div", "icon-pick upd-pick plate");
     pop.setAttribute("role", "dialog");
     pop.setAttribute("aria-label", "Actualizar Toca");
     const mb = info && info.size ? ` (${(info.size / 1e6).toFixed(0)} MB)` : "";
     pop.innerHTML = `<div class="lbl">Versión ${esc(info.latest)} · tienes la ${esc(info.current)}</div>
       ${info.notes ? `<div class="upd-notes">${esc(info.notes)}</div>` : ""}
-      <p class="tp-hint">Se descarga desde GitHub${mb} y la app se cierra y se vuelve a abrir sola. Tus proyectos y tareas no cambian.</p>
-      <div class="tp-row"><button type="button" class="key sm go" id="upd-go">Actualizar ahora</button><button type="button" class="key sm ghost" id="upd-x">Más tarde</button></div>`;
+      <p class="tp-hint">${mac ? `Se abrirá la descarga para tu Mac${mb}. Cierra Toca, abre el ZIP y reemplaza Toca.app en Aplicaciones. Luego vuelve a abrirla.` : `Toca descargará la actualización${mb} y se volverá a abrir.`} Tus proyectos y tareas se conservan.</p>
+      <div class="tp-row"><button type="button" class="key sm go" id="upd-go">${mac ? "Descargar para Mac" : "Actualizar ahora"}</button><button type="button" class="key sm ghost" id="upd-x">Más tarde</button></div>`;
     placePop(pop, btn, 340);
     pop.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); closeIconPicker(btn); } };
     pop.querySelector("#upd-x").onclick = () => closeIconPicker(btn);
@@ -1277,6 +1452,11 @@ window.addEventListener("pywebviewready", () => {
       go.disabled = true; go.textContent = "Descargando…";
       let r;
       try { r = await shellApi().update_apply(); } catch (e) { r = { ok: false, error: String(e) }; }
+      if (r?.ok && r.download_opened) {
+        closeIconPicker(btn);
+        toast("Abre el ZIP y reemplaza Toca en Aplicaciones.");
+        return;
+      }
       if (r && r.ok) { toast(`Versión ${r.version} lista. Toca se está reiniciando…`); return; }
       go.disabled = false; go.textContent = "Reintentar";
       toast("No se pudo actualizar: " + ((r && r.error) || "error desconocido"));

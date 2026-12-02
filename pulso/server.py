@@ -114,7 +114,11 @@ def _task_payload(conn, tconn):
         return t
     pending = workunits.decorate(conn, tasks.list_pending(tconn))
     history = workunits.decorate(conn, tasks.history(tconn))
-    return {"pending": [deco(t) for t in pending], "history": [deco(t) for t in history],
+    from . import jornadas
+    day, evening = jornadas.clock()
+    review_due = evening and any(not t["is_demo"] for t in pending) and not tconn.execute(
+        "SELECT 1 FROM daily_reviews WHERE day=? AND earned=1", (day,)).fetchone()
+    return {"pending": [deco(t) for t in pending], "history": [deco(t) for t in history], "review_due": review_due,
             "suggestions": flow.suggest_today(conn, tconn)}
 
 
@@ -481,7 +485,7 @@ class Handler(BaseHTTPRequestHandler):
                     workunits.remove_today(tconn, rid)
                 elif action == "complete":
                     workunits.complete(conn, rid)
-                    ref = workunits.today_refs(tconn).get(rid)
+                    ref = workunits.today_refs(tconn, include_future=True).get(rid)
                     if ref:
                         tasks.complete(tconn, ref["id"])
                 elif action == "reopen":
@@ -489,7 +493,7 @@ class Handler(BaseHTTPRequestHandler):
                 elif action in ("commit", "discard", "verify"):
                     workunits.set_state(conn, rid, {"commit": "committed", "discard": "discarded", "verify": "verified"}[action])
                     if action == "discard":
-                        workunits.remove_today(tconn, rid)
+                        workunits.remove_today(tconn, rid, include_future=True)
                 elif action == "rename":
                     w = workunits.rename(conn, rid, d.get("title"))
                     workunits.sync_title(tconn, rid, w["title"])

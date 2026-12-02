@@ -183,7 +183,15 @@ class App:
         if action == "do_today":
             out = s.do_today(body["work_unit_id"])
         elif action == "add":
-            out = s.add(body["title"], body.get("project_id"), body.get("label"))
+            out = s.add(body["title"], body.get("project_id"), body.get("label"), body.get("tomorrow", False))
+        elif action == "schedule":
+            from pulso import tasks
+            tasks.reschedule(s.tconn, body["ids"], body["tomorrow"], body["day"])
+            out = s.state()
+        elif action == "seen_streak":
+            with s.tconn:
+                s.tconn.execute("UPDATE daily_reviews SET seen=1 WHERE earned=1 AND day=?", (body["day"],))
+            return {"ok": True}
         elif action == "new_unit":
             out = s.new_unit(body["project_id"], body["title"], body.get("today", True))
         elif action == "routine":

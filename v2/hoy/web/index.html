@@ -21,6 +21,7 @@
   </div>
   <nav class="modes" aria-label="Secciones">
     <button class="mode on" data-mode="hoy">Hoy toca <kbd>H</kbd></button>
+    <button class="mode" data-mode="manana">Tocará mañana</button>
     <button class="mode" data-mode="trabajo">Trabajo <kbd>T</kbd></button>
     <button class="mode" data-mode="mis">Mis proyectos <kbd>M</kbd></button>
   </nav>
@@ -42,6 +43,10 @@
 
 <main id="view-hoy" class="hoy">
   <section class="col-main">
+    <section id="review-reminder" class="plan-reminder plate" hidden>
+      <strong>¿Qué dejas para mañana?</strong>
+      <button class="key sm" id="review-open">Revisar pendientes</button>
+    </section>
     <div id="focus"></div>
     <div id="next"></div>
     <form id="add" class="add plate" autocomplete="off">
@@ -63,6 +68,17 @@
   </aside>
 </main>
 
+<main id="view-manana" class="plan-page" hidden>
+  <section class="plate plan-sheet">
+    <p class="lbl" id="tomorrow-date"></p>
+    <h1>Tocará mañana</h1>
+    <form id="tomorrow-add" class="add" autocomplete="off">
+      <input id="tomorrow-title" class="add-in" placeholder="Añadir una tarea para mañana…" aria-label="Nueva tarea para mañana" required maxlength="300">
+      <button class="key sm go">Añadir</button>
+    </form>
+    <div id="tomorrow-list"></div>
+  </section>
+</main>
 <main id="view-proyectos" class="pv" hidden>
   <div class="pv-head">
     <div><div class="lbl">Contexto</div><h1>Proyectos activos</h1></div>
@@ -79,6 +95,36 @@
 <div id="media" class="media plate" hidden role="status"></div>
 <div id="cine" class="cine" hidden role="dialog" aria-modal="true" aria-label="Recompensa"></div>
 <div id="toast" class="toast" role="status"></div>
+<dialog id="plan-review" class="plan-dialog" aria-labelledby="review-title">
+  <form id="review-form">
+    <p class="lbl">Cierre de las 6:00 p. m.</p>
+    <h2 id="review-title">¿Qué dejas para mañana?</h2>
+    <p>Elige qué tareas pasar. Cuando termines o reprogrames la última, hoy contará para tu racha.</p>
+    <div id="review-list" class="plan-list"></div>
+    <div class="plan-actions"><button type="button" class="key ghost" id="review-later">Seguir hoy</button><button class="key go" id="review-apply" disabled>Pasar a mañana</button></div>
+    <p id="review-error" role="alert"></p>
+  </form>
+</dialog>
+<dialog id="streak-history" aria-labelledby="history-title">
+  <header class="history-head">
+    <h2 id="history-title">Historial de racha</h2>
+    <button class="key sm ghost" id="history-close" autofocus>Cerrar</button>
+  </header>
+  <div id="history-summary"></div>
+  <div class="history-content">
+    <section aria-labelledby="tiers-title">
+      <h3 id="tiers-title">Las demás insignias</h3>
+      <p class="history-rule">Desde las 6:00 p. m., el día cuenta cuando completas tus tareas o pasas las pendientes a mañana. Suma días seguidos para avanzar.</p>
+      <ol id="history-tiers"></ol>
+    </section>
+    <section class="history-record" aria-labelledby="record-title">
+      <h3 id="record-title">Días confirmados</h3>
+      <p id="history-best"></p>
+      <div id="history-days"></div>
+    </section>
+  </div>
+</dialog>
+<div id="streak-moment" role="status" aria-live="polite" hidden></div>
 
 <script src="/iconos.js"></script>
 <script src="/emblems.js"></script>

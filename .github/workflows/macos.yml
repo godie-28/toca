@@ -19,6 +19,7 @@ jobs:
       - name: Compilar el ejecutable familiar
         run: |
           python -m pip install -r requirements-desktop.txt
+          python -m unittest discover -s tests -t .
           python tools/build_desktop.py --familia --repo godie-28/toca
       - name: Probar los botones en el ejecutable
         run: |
@@ -28,7 +29,7 @@ jobs:
           $app = Start-Process -FilePath build/familia/Toca.exe -ArgumentList '--autostart','--smoke','1' -PassThru -WindowStyle Hidden
           if (!$app.WaitForExit(150000)) { throw 'Toca no terminó la prueba' }
           $report = Get-Content (Join-Path $data.FullName 'shell_smoke.json') -Raw | ConvertFrom-Json
-          if ($report.error -or !$report.startup_visible -or !$report.compact_button_visible -or !$report.entered_widget -or !$report.returned_to_hoy) {
+          if ($report.error -or !$report.update_button_visible -or !$report.startup_visible -or !$report.compact_button_visible -or !$report.entered_widget -or !$report.returned_to_hoy) {
             $report | ConvertTo-Json -Depth 5
             throw 'Falló el cambio de vista compacta'
           }
@@ -58,7 +59,8 @@ jobs:
       - name: Compilar la aplicación
         run: |
           test "$(uname -m)" = "${{ matrix.arch }}"
-          python -m pip install 'pywebview==6.2.1' 'pyinstaller==6.22.3' 'pillow==13.0.0'
+          python -m pip install 'pywebview==6.2.1' 'pyinstaller==6.22.3' 'pillow==13.0.0' 'pyobjc-framework-ServiceManagement'
+          python -m unittest tests.test_mac_family tests.test_actualizar tests.test_jornadas
           python macos/build.py
       - name: Abrir el ZIP y probar la ventana y la persistencia
         run: |
@@ -67,7 +69,11 @@ jobs:
           app="$RUNNER_TEMP/paquete/Toca.app"
           codesign --verify --deep --strict "$app"
           lipo "$app/Contents/MacOS/Toca" -verify_arch "${{ matrix.arch }}"
-          for flag in '--create-task' ''; do
+          mkdir -p "$HOME/Applications"
+          test ! -e "$HOME/Applications/Toca.app"
+          ditto "$app" "$HOME/Applications/Toca.app"
+          app="$HOME/Applications/Toca.app"
+          for flag in '--create-task --verify-login-item' ''; do
             "$app/Contents/MacOS/Toca" --smoke-test $flag || { cat "$TOCA_TEST_HOME/Toca/Toca.log"; exit 1; }
           done
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02

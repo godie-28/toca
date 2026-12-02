@@ -178,10 +178,11 @@ def attach_evidence(conn, wid, evidence, commit=False):
 
 
 # ---------- Today (tasks.db) ----------------------------------------------------------------------------------------
-def today_refs(tconn) -> dict:
-    """{work_unit_id: task} for pending Today references."""
-    return {t["work_unit_id"]: t for t in (dict(r) for r in tconn.execute(
-        "SELECT * FROM tasks WHERE status='pending' AND work_unit_id IS NOT NULL"))}
+def today_refs(tconn, include_future=False) -> dict:
+    """Pending unit selections, optionally including tomorrow's plan."""
+    query = "SELECT * FROM tasks WHERE status='pending' AND work_unit_id IS NOT NULL"
+    when = "" if include_future else " AND (scheduled_for IS NULL OR scheduled_for<=?)"
+    return {row["work_unit_id"]: dict(row) for row in tconn.execute(query + when, () if include_future else (timeutil.today(),))}
 
 
 def do_today(conn, tconn, wid) -> dict:
@@ -189,15 +190,18 @@ def do_today(conn, tconn, wid) -> dict:
     w = get(conn, wid)
     if not w or w["state"] not in OPEN:
         raise ValueError("Solo una unidad comprometida puede ir a Hoy")
-    existing = today_refs(tconn).get(wid)
+    existing = today_refs(tconn, include_future=True).get(wid)
+    if existing and (existing["scheduled_for"] or "") > timeutil.today():
+        tasks.reschedule(tconn, [existing["id"]], False, timeutil.today())
+        return tasks.get(tconn, existing["id"])
     if existing:
         return existing
     return tasks.create(tconn, w["title"], w["project_id"], work_unit_id=wid)
 
 
-def remove_today(tconn, wid):
+def remove_today(tconn, wid, include_future=False):
     from . import tasks
-    t = today_refs(tconn).get(wid)
+    t = today_refs(tconn, include_future=include_future).get(wid)
     if t:
         tasks.unselect(tconn, t["id"])
 

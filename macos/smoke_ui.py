@@ -22,10 +22,12 @@ def exercise(window, widget, creating):
     if not window.events.loaded.wait(30):
         raise RuntimeError("WebKit no terminó de cargar")
     wait_for("document.documentElement.dataset.familia === '1' && !!document.querySelector('#focus').innerText")
+    wait_for("document.querySelector('#upd-btn').getBoundingClientRect().width > 0")
     if creating:
         window.evaluate_js("""document.querySelector('#add-title').value = 'Prueba macOS';
                               document.querySelector('#add').requestSubmit(); true""")
     wait_for("document.querySelector('#focus').innerText.includes('Prueba macOS')")
+    window.evaluate_js("if (document.querySelector('#plan-review').open) document.querySelector('#review-later').click(); true")
     wait_for("document.querySelector('[data-win=compact]').getBoundingClientRect().width > 0")
     window.evaluate_js("document.querySelector('[data-win=compact]').click(); true")
     wait_for("window.innerWidth <= 440 && document.querySelector('#tasksLine').textContent.includes('1')", widget)
@@ -37,3 +39,29 @@ def exercise(window, widget, creating):
     wait_visible(window, widget)
     window.evaluate_js("""document.querySelector('button[data-mode="mis"]').click(); true""")
     wait_for("!document.querySelector('#view-mis').hidden && !!document.querySelector('#view-mis').innerText")
+
+def verify_login_item():
+    """Registro real en el Mac de CI, con una instalación nueva en ~/Applications."""
+    import os
+    import sys
+    from pathlib import Path
+    from ServiceManagement import (SMAppService, SMAppServiceStatusEnabled, SMAppServiceStatusNotRegistered,
+                                   SMAppServiceStatusRequiresApproval)
+    bundle = Path(sys.executable).resolve().parents[2]
+    if os.environ.get("GITHUB_ACTIONS") != "true" or bundle != Path.home() / "Applications" / "Toca.app":
+        raise RuntimeError("La prueba de registro requiere el paquete de la máquina de CI.")
+    service = SMAppService.mainAppService()
+    if service.status() != SMAppServiceStatusNotRegistered:
+        raise RuntimeError("La prueba requiere una cuenta sin un ítem de Toca existente.")
+    ok, error = service.registerAndReturnError_(None)
+    if not ok:
+        raise RuntimeError(f"Registro de inicio de sesión: {error}")
+    try:
+        status = service.status()
+        if status not in (SMAppServiceStatusEnabled, SMAppServiceStatusRequiresApproval):
+            raise RuntimeError(f"Estado inesperado del registro de Toca: {status}")
+        print(f"Registro de Toca en macOS: {status}", flush=True)
+    finally:
+        removed, error = service.unregisterAndReturnError_(None)
+        if not removed:
+            raise RuntimeError(f"No se pudo retirar el ítem de prueba: {error}")

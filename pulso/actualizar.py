@@ -63,10 +63,10 @@ def _get(url: str, timeout: float):
     return urllib.request.urlopen(req, timeout=timeout)
 
 
-def check(timeout: float = 8) -> dict:
+def check(timeout: float = 8, *, repository: str | None = None, asset_name: str = ASSET) -> dict:
     """{"available": bool, "current", "latest", "notes", "size", ...}; never raises for network trouble."""
-    out = {"available": False, "current": VERSION, "enabled": bool(repo())}
-    r = repo()
+    r = repository if repository is not None else repo()
+    out = {"available": False, "current": VERSION, "enabled": bool(r)}
     if not r:
         return out
     try:
@@ -76,7 +76,7 @@ def check(timeout: float = 8) -> dict:
         out["error"] = str(e)[:200]
         return out
     tag = rel.get("tag_name") or ""
-    asset = next((a for a in rel.get("assets") or [] if a.get("name") == ASSET), None)
+    asset = next((a for a in rel.get("assets") or [] if a.get("name") == asset_name), None)
     out.update(latest=tag.lstrip("v"), notes=(rel.get("body") or "")[:600], page=rel.get("html_url"))
     if asset and newer(tag) and not rel.get("draft") and not rel.get("prerelease"):
         digest = str(asset.get("digest") or "")

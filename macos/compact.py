@@ -1,5 +1,8 @@
 """The family widget uses the same local readings and preferences as on Windows."""
 import json
+import platform
+import re
+import webbrowser
 import threading
 from http.server import ThreadingHTTPServer
 
@@ -24,9 +27,35 @@ def start_widget_server():
     return server
 
 
+FAMILY_REPO = "godie-28/toca"
+
+
 class MacViews:
     def __init__(self):
         self._compact = False
+
+    def update_check(self):
+        from pulso import actualizar
+        arch = platform.machine()
+        if arch not in ("arm64", "x86_64"):
+            return {"enabled": False, "available": False}
+        name = f"Toca-macOS-{arch}.zip"
+        info = actualizar.check(repository=FAMILY_REPO, asset_name=name)
+        info["installer"] = "mac"
+        if info["available"]:
+            tag = "v" + info["latest"]
+            expected = f"https://github.com/{FAMILY_REPO}/releases/download/{tag}/{name}"
+            if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag) or info.get("url") != expected:
+                info.update(available=False, error="La dirección de la descarga no coincide con la publicación.")
+        return info
+
+    def update_apply(self):
+        info = self.update_check()
+        if not info["available"]:
+            return {"ok": False, "error": info.get("error", "No hay una descarga nueva para este Mac.")}
+        if not webbrowser.open(info["url"]):
+            return {"ok": False, "error": "No se pudo abrir el navegador."}
+        return {"ok": True, "download_opened": True}
 
     def show_compact(self):
         self._compact = True

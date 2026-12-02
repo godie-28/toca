@@ -155,7 +155,7 @@ def act(ctl, action, body) -> dict:
     elif action == "complete_unit":
         wid = int(body["work_unit_id"])
         workunits.complete(ctl.conn, wid, via="project")
-        t = workunits.today_refs(ctl.tconn).get(wid)
+        t = workunits.today_refs(ctl.tconn, include_future=True).get(wid)
         if t:
             tasks.complete(ctl.tconn, t["id"])
     elif action == "reopen_unit":
@@ -183,14 +183,14 @@ def act(ctl, action, body) -> dict:
     elif action == "delete_project":                   # recorded state, nothing erased (its history stays)
         pid = int(body["project_id"])
         for w in workunits.for_project(ctl.conn, pid):
-            workunits.remove_today(ctl.tconn, w["id"])
+            workunits.remove_today(ctl.tconn, w["id"], include_future=True)
         projects.delete(ctl.conn, pid)
         # its place in Mis proyectos goes too (the control registry keeps the row, marked retired)
         ctl.cdb.execute("UPDATE entities SET retired_at=? WHERE project_id=? AND retired_at IS NULL", (time.time(), pid))
         ctl.cdb.commit()
     elif action == "discard_unit":                     # «Eliminar tarea» (shared copy): recorded as discarded, kept in history
         wid = int(body["work_unit_id"])
-        workunits.remove_today(ctl.tconn, wid)
+        workunits.remove_today(ctl.tconn, wid, include_future=True)
         workunits.set_state(ctl.conn, wid, "discarded", "user", detail="eliminada desde Mis proyectos")
     elif action == "add_task":
         tasks.create(ctl.tconn, body["title"], label=body.get("label"))

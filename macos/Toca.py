@@ -63,7 +63,9 @@ def main():
                 other.destroy()
         window.events.closed += lambda: close_other(widget)
         widget.events.closed += lambda: close_other(window)
-        menu = [Menu("Ayuda", [MenuAction("Descargar actualizaciones…", lambda: webbrowser.open(RELEASES))])]
+        from login_item import configure_login
+        menu = [Menu("Ayuda", [MenuAction("Descargar actualizaciones…", lambda: webbrowser.open(RELEASES)),
+                               MenuAction("Abrir al iniciar sesión…", lambda: configure_login(window, root, manual=True))])]
         if testing:
             # CI runs this in two fresh processes against the same temporary store.
             from smoke_ui import exercise
@@ -71,6 +73,9 @@ def main():
 
             def check():
                 try:
+                    if "--verify-login-item" in sys.argv:
+                        from smoke_ui import verify_login_item
+                        verify_login_item()
                     exercise(window, widget, creating="--create-task" in sys.argv)
                     passed.append(True)
                 except Exception:
@@ -80,7 +85,7 @@ def main():
 
             webview.start(check, gui="cocoa", menu=menu)
             return 0 if passed else 1
-        webview.start(gui="cocoa", menu=menu)
+        webview.start(lambda: configure_login(window, root), gui="cocoa", menu=menu)
         return 0
     finally:
         widget_srv.shutdown()

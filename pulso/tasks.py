@@ -13,7 +13,7 @@ Pending tasks are never archived.
 """
 from pathlib import Path
 
-from . import config, db, timeutil
+from . import config, db, jornadas, timeutil
 
 MIGRATIONS = [
     """
@@ -81,6 +81,16 @@ MIGRATIONS = [
     ALTER TABLE tasks ADD COLUMN at TEXT;
     ALTER TABLE tasks ADD COLUMN until TEXT;
     """,
+    """
+    ALTER TABLE tasks ADD COLUMN scheduled_for TEXT;
+    CREATE TABLE task_deferrals(day TEXT NOT NULL, task_id INTEGER NOT NULL, PRIMARY KEY(day, task_id));
+    CREATE TABLE daily_reviews(day TEXT PRIMARY KEY, ready INTEGER NOT NULL DEFAULT 0,
+                              earned INTEGER NOT NULL DEFAULT 0, seen INTEGER NOT NULL DEFAULT 0);
+    INSERT INTO daily_reviews(day,earned,seen)
+        SELECT DISTINCT date(closed_at,'unixepoch','localtime'),1,1 FROM tasks
+        WHERE status='done' AND is_demo=0 AND closed_at IS NOT NULL
+        AND date(closed_at,'unixepoch','localtime') < date('now','localtime');
+    """,
 ]
 
 
@@ -100,15 +110,15 @@ def get(conn, tid):
     return dict(r) if r else None
 
 
-def create(conn, title, project_id=None, is_demo=False, important=False, work_unit_id=None, label=None) -> dict:
+def create(conn, title, project_id=None, is_demo=False, important=False, work_unit_id=None, label=None, tomorrow=False) -> dict:
     now = timeutil.now()
     pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE status='pending'").fetchone()[0]
     label = " ".join(str(label or "").split())[:60] or None
-    cur = conn.execute("INSERT INTO tasks(title, project_id, position, created_at, updated_at, is_demo, important, "
-                       "work_unit_id, label) VALUES (?,?,?,?,?,?,?,?,?)",
-                       (_title(title), project_id or None, pos, now, now, int(is_demo), int(bool(important)),
-                        work_unit_id, label))
-    conn.commit()
+    with jornadas.changing_plan(conn) as day:
+        cur = conn.execute("INSERT INTO tasks(title, project_id, position, created_at, updated_at, is_demo, important, "
+                           "work_unit_id, label, scheduled_for) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                           (_title(title), project_id or None, pos, now, now, int(is_demo), int(bool(important)),
+                            work_unit_id, label, timeutil.shift_day(day, 1) if tomorrow else None))
     return get(conn, cur.lastrowid)
 
 
@@ -138,10 +148,10 @@ def set_time(conn, tid, at, until=None) -> dict:
 
 def _close(conn, tid, status):
     now = timeutil.now()
-    if not conn.execute("UPDATE tasks SET status=?, closed_at=?, updated_at=? WHERE id=? AND status='pending'",
-                        (status, now, now, tid)).rowcount:
-        raise KeyError(tid)
-    conn.commit()
+    with jornadas.changing_plan(conn):
+        if not conn.execute("UPDATE tasks SET status=?, closed_at=?, updated_at=? WHERE id=? AND status='pending'",
+                            (status, now, now, tid)).rowcount:
+            raise KeyError(tid)
     return get(conn, tid)
 
 
@@ -155,17 +165,17 @@ def delete(conn, tid) -> dict:
 
 def unselect(conn, tid):
     """«Quitar de hoy»: only the daily selection disappears; the work unit stays in its project."""
-    if not conn.execute("DELETE FROM tasks WHERE id=? AND work_unit_id IS NOT NULL AND status='pending'", (tid,)).rowcount:
-        raise KeyError(tid)
-    conn.commit()
+    with jornadas.changing_plan(conn):
+        if not conn.execute("DELETE FROM tasks WHERE id=? AND work_unit_id IS NOT NULL AND status='pending'", (tid,)).rowcount:
+            raise KeyError(tid)
 
 
 def restore(conn, tid) -> dict:
     pos = conn.execute("SELECT COALESCE(MAX(position), 0) + 1 FROM tasks WHERE status='pending'").fetchone()[0]
-    if not conn.execute("UPDATE tasks SET status='pending', closed_at=NULL, position=?, updated_at=? "
-                        "WHERE id=? AND status!='pending' AND archived_at IS NULL", (pos, timeutil.now(), tid)).rowcount:
-        raise KeyError(tid)
-    conn.commit()
+    with jornadas.changing_plan(conn):
+        if not conn.execute("UPDATE tasks SET status='pending', closed_at=NULL, scheduled_for=NULL, position=?, updated_at=? "
+                            "WHERE id=? AND status!='pending' AND archived_at IS NULL", (pos, timeutil.now(), tid)).rowcount:
+            raise KeyError(tid)
     return get(conn, tid)
 
 
@@ -189,8 +199,27 @@ def purge_history(conn, now=None) -> int:
     return n
 
 
-def list_pending(conn) -> list[dict]:
-    return [dict(r) for r in conn.execute("SELECT * FROM tasks WHERE status='pending' ORDER BY position, id")]
+def list_pending(conn, tomorrow=False) -> list[dict]:
+    day, _ = jornadas.clock()
+    when = "scheduled_for=?" if tomorrow else "(scheduled_for IS NULL OR scheduled_for<=?)"
+    return [dict(r) for r in conn.execute(f"SELECT * FROM tasks WHERE status='pending' AND {when} ORDER BY position,id",
+                                          (timeutil.shift_day(day, 1) if tomorrow else day,))]
+
+
+def reschedule(conn, ids, tomorrow, expected_day):
+    with jornadas.changing_plan(conn) as day:
+        if expected_day != day:
+            raise ValueError("Cambió la fecha. Vuelve a revisar las tareas de hoy.")
+        target = timeutil.shift_day(day, 1) if tomorrow else day
+        for tid in set(map(int, ids)):
+            task = get(conn, tid)
+            if not task or task["status"] != "pending":
+                raise ValueError("Una tarea ya no está pendiente. Vuelve a revisar la lista.")
+            if tomorrow and not task["is_demo"] and (task["scheduled_for"] or day) <= day:
+                conn.execute("INSERT OR IGNORE INTO task_deferrals VALUES (?,?)", (day, tid))
+            elif not tomorrow:
+                conn.execute("DELETE FROM task_deferrals WHERE day=? AND task_id=?", (day, tid))
+            conn.execute("UPDATE tasks SET scheduled_for=?, updated_at=? WHERE id=?", (target, timeutil.now(), tid))
 
 
 def _sub_owner(t) -> tuple[str, int]:

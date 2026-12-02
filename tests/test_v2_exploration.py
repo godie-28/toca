@@ -333,8 +333,7 @@ class HoyPrototypeTest(_Env):
         ref = next(t for t in r["state"]["today"] if t["work_unit_id"] == wid)
         r = s.complete(ref["id"])
         self.assertEqual(s.conn.execute("SELECT state FROM work_units WHERE id=?", (wid,)).fetchone()[0], "done")
-        self.assertEqual(r["reward"]["level"], "cinematic")       # last item of a day with ≥2 done
-        self.assertEqual(r["reward"]["reason"], "clear_day")
+        self.assertEqual(r["reward"]["level"], "media")           # completing a unit does not end the day
         self.assertEqual(r["state"]["stats"], {"done": 2, "pending": 0, "units_done": 1, "projects_advanced": 1})
         s.undo_complete(ref["id"])
         self.assertEqual(s.conn.execute("SELECT state FROM work_units WHERE id=?", (wid,)).fetchone()[0], "committed")
@@ -361,29 +360,23 @@ class HoyPrototypeTest(_Env):
         self.assertEqual(s.conn.execute("SELECT COUNT(*) FROM work_units WHERE state='verified'").fetchone()[0], 0)
         s.close()
 
-    def test_streak_is_derived_from_completed_days_and_today_never_breaks_it(self):
-        from pulso import timeutil
+    def test_scheduling_preserves_the_unit_subtasks_and_the_today_selection(self):
+        from pulso import jornadas, tasks
         s = self.store()
-        s.reset("vacio")
-        s.tconn.execute("UPDATE tasks SET status='deleted' WHERE status='done'")      # known start (sandbox copy)
-        noon = lambda back: timeutil.day_bounds(timeutil.shift_day(timeutil.today(), -back))[0] + 12 * 3600
-        def done_on(back, demo=0):
-            s.tconn.execute("INSERT INTO tasks (title, status, created_at, updated_at, closed_at, is_demo) "
-                            "VALUES ('x', 'done', ?, ?, ?, ?)", (noon(back), noon(back), noon(back), demo))
-        for back in (1, 2, 3, 6, 7, 8, 9):                                            # 3 in a row to yesterday, best 4
-            done_on(back)
-        done_on(4, demo=1)                                                            # demo tasks never count
-        s.tconn.commit()
-        k = s.state()["streak"]
-        self.assertEqual((k["days"], k["today"], k["best"]), (3, False, 4))           # today still in play: not broken
-        self.assertEqual(k["week"], [True, False, False, True, True, True, False])
-        st = s.add("hoy")
-        s.complete(st["today"][0]["id"])
-        k = s.state()["streak"]
-        self.assertEqual((k["days"], k["today"], k["week"][-1]), (4, True, True))
-        s.tconn.execute("DELETE FROM tasks WHERE closed_at < ?", (noon(1) + 3600,))   # yesterday gone → broken
-        s.tconn.commit()
-        self.assertEqual(s.state()["streak"]["days"], 1)
+        st = s.reset("vacio")
+        wid = st["proposals"][0]["id"]
+        t = s.do_today(wid)["today"][0]
+        s.add_subtask(t["id"], "Primer paso")
+        day, _ = jornadas.clock()
+        tasks.reschedule(s.tconn, [t["id"]], True, day)
+        st = s.state()
+        self.assertEqual(st["today"], [])
+        self.assertEqual(st["tomorrow"][0]["work_unit_id"], wid)
+        self.assertNotIn(wid, [u["id"] for u in st["backlog"]])
+        st = s.do_today(wid)
+        self.assertEqual(st["tomorrow"], [])
+        self.assertEqual(st["today"][0]["id"], t["id"])
+        self.assertEqual(st["today"][0]["subtasks"][0]["title"], "Primer paso")
         s.close()
 
     @requiere_dueno
@@ -402,7 +395,7 @@ class HoyPrototypeTest(_Env):
         self.assertIsNone(t["project_id"])
         r = s.routine("cafe", done=True)                                  # «ya lo hice»: logged as done right now
         self.assertTrue(any(d["label"] == "rutina:cafe" for d in r["state"]["done"]))
-        self.assertTrue(r["state"]["streak"]["today"])
+        self.assertFalse(r["state"]["streak"]["today"])  # ducha is still pending
         with self.assertRaises(KeyError):
             s.routine("siesta")
         st = s.new_unit(st["projects"][0]["id"], "Idea para luego", today=False)

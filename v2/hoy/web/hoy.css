@@ -217,7 +217,9 @@ svg.ck path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .22s 
 /* ---------- day instrument (compact; every number says what it counts) ---------- */
 .day { padding: 14px 16px 14px; }
 .day .lbl { color: #8FA196; }
-.d-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.d-top { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.d-heading { display: inline-flex; align-items: center; gap: 7px; }
+.d-heading .streak-badge { box-sizing: content-box; padding: 2px; border-radius: 5px; background: var(--panel); }
 .d-msg { font: 500 11px var(--mono); color: #C5D2CA; letter-spacing: .04em; text-align: right; }
 .d-msg.clear { color: var(--phosphor); }
 .d-read { display: flex; align-items: baseline; gap: 10px; margin-top: 6px; }
@@ -234,7 +236,7 @@ svg.ck path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .22s 
 @keyframes nextCell { 50% { background: rgba(107, 255, 168, .18); } }
 .d-sub { margin-top: 10px; font-size: 12px; color: #A9B8AF; line-height: 1.4; }
 body.rm .d-cells i.next { animation: none; background: rgba(107, 255, 168, .18); }
-/* streak: days in a row with at least one completed task; the last dot is today */
+/* The last dot is today; the whole streak opens its history. */
 .d-streak { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #1F2A23; }
 .d-streak .lbl { margin-right: 2px; }
 .ds-n { font: 600 22px/1 var(--mono); color: #8FA196; }
@@ -248,6 +250,118 @@ body.rm .d-cells i.next { animation: none; background: rgba(107, 255, 168, .18);
 .ds-wk i.fresh { animation: cellOn .8s var(--ease); }
 .ds-note { flex-basis: 100%; font-size: 12px; color: #A9B8AF; }
 body.rm .ds-n.bump, body.rm .ds-wk i.fresh { animation: none; }
+.d-streak { width: 100%; padding: 12px 2px 2px; background: transparent; color: inherit; border-width: 1px 0 0; text-align: left; cursor: pointer; }
+.ds-count { display: block; flex-basis: 100%; }
+.ds-history { font: 500 11px var(--mono); color: var(--amber); }
+@media (hover: hover) and (pointer: fine) {
+  .ds-history { opacity: 0; }
+  .d-streak:hover .ds-history, .d-streak:focus-visible .ds-history { opacity: 1; }
+}
+.d-streak:focus-visible { outline: 2px solid var(--amber); outline-offset: 4px; }
+.plan-page { max-width: 850px; margin: 0 auto; padding: clamp(14px, 4vw, 40px); }
+.plan-sheet, .plan-dialog { padding: clamp(18px, 4vw, 32px); }
+.plan-sheet h1, .plan-dialog h2 { line-height: 1.1; margin: 8px 0 18px; }
+#tomorrow-add { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 0; }
+#tomorrow-title { width: 100%; padding-inline: 10px; }
+.badge-progress { display: flex; width: 100%; align-items: center; gap: 10px; margin: 5px 0; }
+.streak-badge { flex: none; object-fit: contain; }
+.badge-readout { display: grid; gap: 5px; flex: 1; min-width: 0; }
+.badge-title { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; }
+.badge-title b { font: 700 17px var(--sans); }
+.badge-title > span { font: 500 12px var(--mono); }
+.badge-readout progress { display: block; width: 100%; height: 6px; appearance: none; border: 0; border-radius: 3px; background: var(--rule-2); overflow: hidden; }
+.badge-readout progress::-webkit-progress-bar { background: var(--rule-2); }
+.badge-readout progress::-webkit-progress-value { background: var(--amber); }
+.badge-readout progress::-moz-progress-bar { background: var(--amber); }
+.badge-next { font: 500 12px var(--sans); }
+.d-streak .badge-progress { color: #e9f1eb; }
+#streak-history {
+  width: min(920px, 95vw); max-height: 90vh; max-height: 90dvh; margin: auto;
+  padding: 0; overflow: auto; overscroll-behavior: contain;
+  color: var(--ink); background: var(--panel); border: 1px solid var(--rule-2);
+  border-radius: 14px; box-shadow: 0 24px 90px rgb(0 0 0 / .32);
+}
+#streak-history::backdrop { background: rgb(3 12 8 / .72); }
+.history-head {
+  position: sticky; top: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 14px clamp(16px, 3vw, 30px); background: var(--panel); border-bottom: 1px solid var(--rule);
+}
+.history-head h2 { margin: 0; font: 700 clamp(19px, 2.3vw, 25px)/1.15 var(--sans); letter-spacing: -.035em; }
+.history-feature {
+  display: grid; grid-template-columns: minmax(140px, .8fr) minmax(0, 1.5fr); align-items: stretch;
+  margin: 18px clamp(12px, 2.6vw, 26px) 0; overflow: hidden;
+  border: 1px solid var(--rule-2); border-radius: 8px; background: var(--paper);
+}
+.history-feature[aria-current] { border-color: var(--green-ink); box-shadow: inset 4px 0 var(--green-ink); }
+.feature-art {
+  display: grid; place-items: center; padding: 12px; background-color: var(--green-wash);
+  background-image: radial-gradient(color-mix(in srgb, var(--green-ink) 17%, transparent) 1px, transparent 1px);
+  background-size: 9px 9px;
+}
+.feature-art img { display: block; width: min(100%, 206px); height: auto; }
+.feature-copy { align-self: center; padding: clamp(16px, 2.5vw, 27px); }
+.feature-status { display: inline-block; color: var(--green-ink); font: 600 12px var(--mono); }
+.history-feature[aria-current] .feature-status { background: var(--green-wash); padding: 4px 8px; border-radius: 4px; }
+.feature-copy h3 { font: 700 clamp(30px, 4.7vw, 48px)/1.05 var(--sans); letter-spacing: -.055em; margin: 7px 0; }
+.feature-requirement { color: var(--ink-2); font-size: 14px; margin: 0; }
+.feature-progress { margin-top: 15px; display: grid; gap: 6px; }
+.feature-progress span { font: 500 11px var(--mono); color: var(--ink-2); }
+.feature-progress strong { font-size: 13px; color: var(--green-ink); }
+.feature-progress progress { appearance: none; width: 100%; height: 6px; border: 0; overflow: hidden; border-radius: 3px; background: var(--rule-2); }
+.feature-progress progress::-webkit-progress-bar { background: var(--rule-2); }
+.feature-progress progress::-webkit-progress-value { background: var(--green-ink); }
+.feature-progress progress::-moz-progress-bar { background: var(--green-ink); }
+.history-content {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(166px, 23%); gap: 22px;
+  padding: 23px clamp(14px, 2.7vw, 28px) 28px;
+}
+.history-content h3 { margin: 0; font: 700 19px/1.2 var(--sans); letter-spacing: -.03em; }
+.history-rule, #history-best, #history-days p { margin: 6px 0 14px; color: var(--ink-2); font: 400 13px/1.45 var(--sans); }
+#history-tiers { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px 12px; margin: 0; padding: 0; }
+#history-tiers li { min-width: 0; }
+.tier-art { display: grid; place-items: center; background: var(--paper); border: 1px solid var(--rule); border-radius: 6px; padding: 5px; }
+.tier-art img { display: block; width: min(100%, 152px); height: auto; }
+#history-tiers h4 { margin: 7px 0 3px; font: 700 19px/1.1 var(--sans); letter-spacing: -.03em; }
+#history-tiers p { margin: 0; color: var(--ink-2); font: 400 13px/1.35 var(--sans); }
+.history-record { border-left: 1px solid var(--rule); padding-left: 16px; }
+#history-days h4 { margin: 14px 0 7px; font: 500 12px var(--mono); color: var(--ink-2); }
+#history-days ul { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 4px; }
+#history-days time { display: grid; justify-items: center; padding: 3px; border-top: 2px solid var(--green-ink); background: var(--paper); }
+#history-days time span { font: 400 10px var(--mono); color: var(--ink-2); }
+#history-days time b { font: 600 15px var(--mono); }
+@media (max-width: 700px) {
+  .history-content { grid-template-columns: minmax(0, 1fr); }
+  .history-record { padding: 16px 0 0; border-left: 0; border-top: 1px solid var(--rule); }
+}
+@media (max-width: 480px) {
+  .history-feature { grid-template-columns: minmax(88px, .7fr) minmax(0, 1.3fr); }
+  .feature-copy { padding: 13px 10px; }
+  .feature-art { padding: 4px; }
+  .feature-copy h3 { font-size: clamp(24px, 7.7vw, 34px); }
+  #history-tiers { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.plan-row, .plan-head, .plan-actions, .plan-reminder { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.plan-row { padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.plan-row strong, .plan-list label span { overflow-wrap: anywhere; }
+.plan-row small { display: block; color: var(--mute); }
+.plan-row button { flex-shrink: 0; }
+.plan-reminder { padding: 12px 16px; margin-bottom: 12px; flex-wrap: wrap; border-left: 4px solid var(--orange); }
+.plan-dialog { width: min(440px, 92vw); max-height: 85vh; color: var(--ink); background: var(--panel); border: 1px solid var(--rule-2); border-radius: 12px; }
+.plan-dialog::backdrop { background: rgb(4 12 8 / 65%); }
+.plan-dialog p { color: var(--mute); }
+.plan-list { list-style: none; margin: 16px 0; padding: 0; max-height: 44vh; overflow: auto; }
+.plan-list label { display: flex; align-items: baseline; gap: 10px; padding: 10px 0; }
+.plan-list input { accent-color: var(--orange); }
+.plan-actions { justify-content: flex-end; flex-wrap: wrap; }
+#review-error:empty { display: none; }
+#streak-moment { position: fixed; z-index: 100; bottom: 26px; left: 50%; translate: -50% 0; width: max-content; max-width: 92vw; padding: 14px 22px; border: 1px solid var(--amber); border-radius: 10px; background: #102119; color: #f3fff6; box-shadow: 0 8px 28px #0005; pointer-events: none; }
+#streak-moment strong, #streak-moment small { display: block; }
+#streak-moment strong { margin: 3px 0; font: 700 25px var(--sans); }
+#streak-moment .lbl { color: #ffc092; }
+@media (prefers-reduced-motion: no-preference) {
+  #streak-moment:not([hidden]), .d-streak.advanced .badge-progress { animation: streak-earned 260ms var(--ease) both; }
+  @keyframes streak-earned { from { opacity: 0; transform: translateY(8px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+}
 
 /* ---------- backlog (side): routines · quick capture into a branch · open units by branch ---------- */
 .backlog { padding: 14px 14px 10px; display: flex; flex-direction: column; gap: 12px; }

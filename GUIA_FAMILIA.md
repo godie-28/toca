@@ -15,6 +15,12 @@ Para que se abra al entrar en tu cuenta de Windows, haz clic derecho en ese icon
 En **Configuración → Aplicaciones → Inicio**, comprueba que **Toca (familia)** esté activada.
 Si mueves o renombras el ejecutable, ábrelo desde su ubicación definitiva y vuelve a marcar **Iniciar con Windows**.
 
+### En el Mac
+
+En la publicación de Toca, elige **arm64** si «Acerca de este Mac» indica un chip de Apple (M1, M2 o posterior), o **x86_64** si indica Intel. Abre el ZIP, mueve **Toca.app** a **Aplicaciones** y ábrela desde allí.
+
+En macOS 13 o posterior, acepta **Abrir Toca al iniciar sesión** la primera vez. Si macOS solicita autorización, activa Toca en **Ajustes del Sistema → General → Ítems de inicio**. Puedes revisar la elección desde **Ayuda → Abrir al iniciar sesión…**. Si tu versión de macOS requiere añadirla a mano, selecciona Toca en la lista de apps que se abren al iniciar sesión. Para comprobarlo, cierra sesión y vuelve a entrar en la misma cuenta.
+
 ## 2. Lo básico
 
 **Hoy toca** es la pantalla principal.
@@ -51,14 +57,15 @@ Para cambiar el nombre o eliminar un proyecto, ábrelo: los botones están en el
 
 **Claro u oscuro**: usa el botón de arriba a la izquierda.
 
-**Actualizar**: cuando haya una versión nueva, arriba aparece un botón naranja **Actualizar a …**. Púlsalo: la app se
-descarga sola, se cierra y se vuelve a abrir. Tus proyectos y tareas no cambian.
+**Buscar actualización** consulta GitHub. Cuando hay una versión nueva, el botón muestra **Actualizar a …**. En Windows, Toca descarga el ejecutable y se vuelve a abrir. En Mac, **Descargar para Mac** abre el ZIP para tu procesador. Cierra Toca, reemplaza Toca.app en Aplicaciones y ábrela de nuevo. Tus tareas se conservan.
+
+Si tienes la versión 1.1.2 para Mac, usa **Ayuda → Descargar actualizaciones…** para instalar esta primera actualización.
 
 Atajos de teclado: **H** abre Hoy toca, **M** abre Mis proyectos y **Ctrl + Intro** completa la tarea de «Ahora».
 
 ## 3. Tus datos
 
-- Se guardan solo en tu ordenador, en `%LOCALAPPDATA%\Toca`. No hay cuenta ni nube.
+- Se guardan solo en tu ordenador, en `%LOCALAPPDATA%\Toca` en Windows y en `~/Library/Application Support/Toca` en Mac. No hay cuenta ni nube.
 - La app hace copias de seguridad automáticas en esa misma carpeta (`data\backups`).
 - Si cambias de ordenador, copia esa carpeta al nuevo antes de abrir la app allí.
 - Borrar **Toca.exe** no borra tus datos.

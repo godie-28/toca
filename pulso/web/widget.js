@@ -47,6 +47,7 @@ function clock() {
 }
 
 function render(day, tasks) {
+  $("#reviewDay").hidden = !tasks.review_due;
   const inTasks = prefs.view === "tasks";
   const w = $("#widget");
   w.classList.toggle("view-tasks", inTasks);
@@ -200,6 +201,7 @@ $("#densityBtn").onclick = async () => {
   if (last) render(...last);
 };
 $("#expandBtn").onclick = () => expand();
+$("#reviewDay").onclick = () => expand({ review: true });
 $("#otherLine").onclick = () => expand();
 $("#tasksLine").onclick = () => expand("tasks");
 $("#hideBtn").onclick = () => shell() && shell().hide();
