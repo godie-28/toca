@@ -85,12 +85,13 @@ function render(day, tasks) {
   $("#densityBtn").title = prefs.density === "normal" ? "Densidad normal (con descripciones) · pasar a compacto" : "Densidad compacta · pasar a normal";
 
   const ul = $("#projects"); ul.textContent = "";
-  const px = inTasks ? 14 : prefs.density === "normal" ? 32 : 24;
-  for (const p of day.pulse) {
+  $("#projMod").hidden = inTasks;
+  const px = prefs.density === "normal" ? 32 : 24;
+  for (const p of inTasks ? [] : day.pulse) {
     const b = p.progress;
     const inst = institutionLabel(p);
     const info = pulseInfo(p);
-    const sub = p.subtitle && prefs.density === "normal" && !inTasks ? el("span", { class: "sub" }, p.subtitle.text) : null;
+    const sub = p.subtitle && prefs.density === "normal" ? el("span", { class: "sub" }, p.subtitle.text) : null;
     ul.append(el("li", { class: `row s-${p.status}${p.stale ? " stale" : ""}`, tabindex: "0", role: "button",
         title: `${p.name} · ${inst}. Pulso: ${info.label}. Progreso: ${b.label}`, "data-id": p.project_id,
         onclick: () => expand({ project: p.project_id }),
@@ -150,9 +151,12 @@ function render(day, tasks) {
   $("#tasksLine").hidden = inTasks;
   $("#tasksLine").textContent = n === 0 ? "Sin tareas pendientes" : n === 1 ? "1 tarea pendiente" : `${n} tareas pendientes`;
 
-  const stale = day.pulse.find((p) => p.stale);
-  $("#asOf").hidden = !stale;
-  $("#asOf").textContent = stale ? `Pulso con datos de ChatGPT hasta ${stale.as_of}: no es «hoy»` : "";
+  const asOf = $("#asOf");
+  if (asOf) {
+    const stale = day.pulse.find(p => p.stale);
+    asOf.hidden = !stale;
+    asOf.textContent = stale ? `Pulso con datos de ChatGPT hasta ${stale.as_of}: no es «hoy»` : "";
+  }
   $(".mod-foot").hidden = [...$(".mod-foot").children].every((c) => c.hidden);
   requestAnimationFrame(() => { snapBars(ul); fit(); });
 }
@@ -160,7 +164,10 @@ function render(day, tasks) {
 function fit() {
   const s = shell();
   if (!s) return;
-  const h = Math.ceil($("#widget").getBoundingClientRect().height);
+  const widget = $("#widget");
+  // screen.availHeight is independent of the widget's current, content-sized viewport.
+  widget.style.setProperty("--widget-height-limit", Math.min(760, (screen.availHeight || 768) - 8) + "px");
+  const h = Math.ceil(widget.getBoundingClientRect().height);
   s.fit(h, WIDTH[prefs.density] || WIDTH.compact);
 }
 

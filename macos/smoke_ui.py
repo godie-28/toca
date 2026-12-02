@@ -35,6 +35,11 @@ def exercise(window, widget, creating):
     if not widget.evaluate_js("document.querySelector('#widget').classList.contains('view-tasks')"):
         widget.evaluate_js("document.querySelector('#viewBtn').click(); true")
     wait_for("document.querySelector('#taskList').innerText.includes('Prueba macOS')", widget)
+    wait_for("document.querySelector('#projMod').hidden && document.querySelector('#taskList').scrollHeight === document.querySelector('#taskList').clientHeight", widget)
+    widget.evaluate_js("document.querySelector('[data-v=projects]').click(); true")
+    wait_for("!document.querySelector('#projMod').hidden && document.querySelector('#taskBox').hidden", widget)
+    widget.evaluate_js("document.querySelector('[data-v=tasks]').click(); true")
+    wait_for("document.querySelector('#projMod').hidden && !!document.querySelector('#taskList button')", widget)
     if not creating:
         widget.evaluate_js("document.querySelector('#taskList button[data-task-id]').click(); true")
         wait_for("document.querySelector('#taskCount').textContent === '00'", widget)

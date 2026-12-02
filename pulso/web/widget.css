@@ -44,12 +44,16 @@ html.no-shell .desk.normal { width: 440px; }
 
 /* compact density: pulse label hidden (glyph keeps the reading; label on hover/title) */
 .desk:not(.normal) .row .pulse .plab { display: none; }
-.desk.normal:not(.view-tasks) .row { grid-template-columns: 34px minmax(0, 1fr); grid-template-areas: "em names" "em pulse" "em bar"; padding: 12px 14px 13px; }
-.desk.normal:not(.view-tasks) .row .pulse { margin-top: 0; justify-self: start; }
-.desk.normal:not(.view-tasks) .row .name { font-size: 18px; }
+.desk.normal .row { grid-template-columns: 34px minmax(0, 1fr); grid-template-areas: "em names" "em pulse" "em bar"; padding: 12px 14px 13px; }
+.desk.normal .row .pulse { margin-top: 0; justify-self: start; }
+.desk.normal .row .name { font-size: 18px; }
 
-/* tasks (read-only here; editing lives in the expanded view) */
-.task-list { max-height: 305px; overflow-y: auto; list-style: none; margin: 0; padding: 4px 0; }
+/* The window grows with the list. At its native height limit only the rows scroll. */
+.view-tasks { max-height: var(--widget-height-limit, 760px); }
+html.no-shell .view-tasks { max-height: min(760px, calc(100vh - 80px)); }
+.view-tasks .mod-bar, .view-tasks .mod-foot, .task-box > :not(.task-list) { flex: none; }
+.task-box { display: flex; flex-direction: column; min-height: 0; }
+.task-list { min-height: 0; overflow-y: auto; overscroll-behavior: contain; list-style: none; margin: 0; padding: 4px 0; }
 .wtask { display: flex; align-items: flex-start; gap: 10px; padding: 8px 12px; font-size: 15px; line-height: 1.3; cursor: pointer; }
 button.wtask { width: 100%; text-align: left; }
 button.wtask:focus-visible { outline: 2px solid var(--g); outline-offset: -3px; }
@@ -63,16 +67,21 @@ button.wtask[aria-disabled="true"] { opacity: .65; cursor: progress; }
 .wtask-empty { padding: 10px 12px; }
 .more { margin: 0 12px 8px 34px; font-size: 12px; }
 
-/* tasks view: a reconfiguration — tasks dominate, projects compress into a strip */
-.view-tasks .mod-tasks { order: 1; }
-.view-tasks .mod-projects { order: 2; }
-.view-tasks .mod-foot { order: 3; }
-.view-tasks .row { grid-template-columns: 16px minmax(0, 1fr) 84px; grid-template-areas: "em names bar"; padding: 6px 12px; row-gap: 0; }
-.view-tasks .row .inst, .view-tasks .row .sub, .view-tasks .row .pulse, .view-tasks .row .stamp { display: none; }
-.view-tasks .row .name { font-size: 12.5px; color: var(--t2); }
-.view-tasks .row .pbar .plabel { display: none; }
-.view-tasks .row .pbar .track { height: 5px; }
-.mod-bar { order: 0; }
+@media (forced-colors: none) {
+  .task-list::-webkit-scrollbar { width: 10px; }
+  .task-list::-webkit-scrollbar-track { background: var(--plate); }
+  .task-list::-webkit-scrollbar-thumb {
+    min-height: 30px;
+    border: 3px solid var(--plate);
+    border-radius: 5px;
+    background: var(--t3);
+  }
+  .task-list::-webkit-scrollbar-thumb:hover { background: var(--t2); }
+  .task-list::-webkit-scrollbar-thumb:active { background: var(--gm); }
+  @supports not selector(::-webkit-scrollbar) {
+    .task-list { scrollbar-width: thin; scrollbar-color: var(--t3) var(--plate); }
+  }
+}
 
 /* footer */
 .foot { padding: 4px 0; }
