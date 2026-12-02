@@ -44,7 +44,8 @@
   <section id="taskBox" class="mod mod-tasks task-box" aria-label="Tareas de hoy" hidden>
     <div class="mod-head"><span class="grab pywebview-drag-region"><span class="tag g">Tareas</span><span id="taskCount" class="count"></span><span class="readout dim">Hoy toca</span></span></div>
     <ul id="taskList" class="task-list"></ul>
-    <p id="taskMore" class="quiet more" hidden></p>
+    <button type="button" id="taskMore" class="quiet more" aria-controls="taskList" hidden></button>
+    <p id="taskFeedback" role="status" aria-live="polite"></p>
   </section>
 
   <footer class="mod mod-foot foot">

@@ -1132,6 +1132,22 @@ function renderPV() {
 }
 
 const VIEWS = ["hoy", "manana", "proyectos", "trabajo", "mis"];
+// A native window can stay loaded while the widget completes a task.
+async function refreshWidgetChanges() {
+  const previous = S.st;
+  if (!previous || document.hidden) return;
+  try {
+    const next = await api("state");
+    if (S.st !== previous) return;
+    const ids = list => list.map(t => t.id).join(",");
+    if (ids(previous.today) === ids(next.today) && ids(previous.done) === ids(next.done)) return;
+    S.st = next;
+    render();
+    if (["mis", "trabajo"].includes(S.mode) && typeof showApp === "function") showApp(S.mode);
+  } catch (error) { /* The next activation reads the current state again. */ }
+}
+window.addEventListener("focus", refreshWidgetChanges);
+document.addEventListener("visibilitychange", refreshWidgetChanges);
 window.openFromWidget = async (target) => {
   if (target && target.review) {
     await setMode("hoy");

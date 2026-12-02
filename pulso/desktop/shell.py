@@ -408,7 +408,7 @@ def main(argv=None):
         set_face("hoy")
         v2win.show()
         v2win.restore()
-        run_js(v2win, "window.focus(); true")
+        run_js(v2win, "window.focus(); window.refreshWidgetChanges?.(); true")
         if target:
             run_js(v2win, f"window.openFromWidget({json.dumps(target)}); true")
 
@@ -640,6 +640,24 @@ def main(argv=None):
                 time.sleep(2.5)
                 report["v2"]["hoy"] = v2win.evaluate_js("document.querySelector('#focus') ? document.querySelector('#focus').innerText.slice(0, 80) : null")
                 report["v2"]["backlog_routines"] = v2win.evaluate_js("document.querySelectorAll('#backlog .rt').length")
+                # Write fixtures only when the caller explicitly supplied a disposable test folder.
+                smoke_task = False
+                if args.data_dir:
+                    import tempfile
+                    smoke_task = (Path(args.data_dir).resolve().is_relative_to(Path(tempfile.gettempdir()).resolve())
+                                  and Path(args.data_dir).name == "widget-task-qa")
+                def wait_js(win, expression):
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline:
+                        if win.evaluate_js(expression):
+                            return
+                        time.sleep(0.2)
+                    raise RuntimeError("Sin respuesta en el widget: " + expression)
+                if smoke_task:
+                    v2win.evaluate_js("document.querySelector('#add-title').value='Prueba del widget'; "
+                                      "document.querySelector('#add').requestSubmit(); true")
+                    wait_js(v2win, "S.st.today.some(t => t.title === 'Prueba del widget')")
+                    v2win.evaluate_js("if (document.querySelector('#plan-review').open) document.querySelector('#review-later').click(); true")
                 button = "document.querySelector('[data-win=compact]')"
                 if api.update_check().get("enabled"):
                     deadline = time.monotonic() + 12
@@ -653,11 +671,20 @@ def main(argv=None):
                 while not geometry.info(compact)["visible"] and time.monotonic() < deadline:
                     time.sleep(0.1)
                 report["entered_widget"] = geometry.info(compact)["visible"] and not geometry.info(v2win)["visible"]
+                if smoke_task:
+                    compact.evaluate_js("document.querySelector('#viewBtn [data-v=tasks]').click(); true")
+                    control = "document.querySelector('button[aria-label=\"Completar Prueba del widget\"]')"
+                    wait_js(compact, "!!" + control)
+                    compact.evaluate_js(control + ".click(); true")
+                    wait_js(compact, "document.querySelector('#taskFeedback').textContent.includes('Hecha')")
+                    report["completed_in_widget"] = geometry.info(compact)["visible"] and not geometry.info(v2win)["visible"]
                 compact.evaluate_js("document.querySelector('#expandBtn').click(); true")
                 deadline = time.monotonic() + 8
                 while not geometry.info(v2win)["visible"] and time.monotonic() < deadline:
                     time.sleep(0.1)
                 report["returned_to_hoy"] = geometry.info(v2win)["visible"] and not geometry.info(compact)["visible"]
+                if smoke_task:
+                    wait_js(v2win, "S.st.done.some(t => t.title === 'Prueba del widget') && !S.st.today.some(t => t.title === 'Prueba del widget')")
                 v2win.evaluate_js("setMode('mis')")
                 time.sleep(2)
                 report["v2"]["mis_projects"] = v2win.evaluate_js(

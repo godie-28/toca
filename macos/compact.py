@@ -16,7 +16,7 @@ class WidgetHandler(Handler):
     def _route(self, method, path, query, conn, tconn):
         if method == "GET" and path in ("/api/day", "/api/tasks", "/api/ui"):
             return super()._route(method, path, query, conn, tconn)
-        if method == "POST" and path == "/api/ui":
+        if method == "POST" and (path == "/api/ui" or re.fullmatch(r"/api/tasks/[1-9][0-9]*/complete", path)):
             return super()._route(method, path, query, conn, tconn)
         raise KeyError(path)
 
@@ -69,6 +69,8 @@ class MacViews:
         self._widget.hide()
         if target:
             self._main.evaluate_js(f"window.openFromWidget({json.dumps(target)}); true")
+        else:
+            self._main.evaluate_js("window.refreshWidgetChanges?.(); true")
 
     def fit(self, height, width):
         self._widget.resize(440 if width == 440 else 360, max(150, min(760, int(height))))

@@ -1,7 +1,5 @@
 "use strict";
-/* Compact widget: glance only (AGENTS.md rule 17: read-only, no forms). Two priorities: projects (default;
-   tasks summarised as a count) or tasks (the day's list, read-only, with projects compressed to a strip).
-   Editing, detail, settings and every task action live in the expanded view. */
+/* Compact widget: complete today’s tasks here; open the full view for details. */
 const $ = (s) => document.querySelector(s);
 const shell = () => (window.pywebview && window.pywebview.api) || null;
 const WIDTH = { compact: 360, normal: 440 };   // window width per density (12 px transparent margin each side)
@@ -37,6 +35,35 @@ function expand(target) {
 const MAX_TASKS = 8;
 let prefs = { view: "projects", density: "compact", wake: true, motion: "system" };
 let last = null;
+let showAllTasks = false;
+let loading = 0;
+const completing = new Set();
+
+async function completeTask(task, button, event) {
+  if (event.detail > 1 || completing.has(task.id)) return;
+  completing.add(task.id);
+  button.setAttribute("aria-disabled", "true");
+  const feedback = $("#taskFeedback");
+  try {
+    const response = await fetch(`/api/tasks/${task.id}/complete`, {
+      method: "POST", headers: { "X-Pulso": "1" }
+    });
+    if (!response.ok) throw new Error(String(response.status));
+    ++loading;
+    last[1] = { ...last[1], pending: last[1].pending.filter(t => t.id !== task.id) };
+    render(...last);
+    feedback.textContent = "Hecha · " + task.title;
+    if (document.activeElement === document.body && prefs.view === "tasks") {
+      ($("#taskList button") || $("#viewBtn")).focus({ preventScroll: true });
+    }
+  } catch (error) {
+    feedback.textContent = "No se pudo confirmar la tarea. Vuelve a intentarlo.";
+  } finally {
+    completing.delete(task.id);
+    button.removeAttribute("aria-disabled");
+    await load();
+  }
+}
 const rmq = matchMedia("(prefers-reduced-motion: reduce)");
 const applyMotion = () => document.documentElement.classList.toggle("rm", prefs.motion === "reduced" || rmq.matches);
 rmq.addEventListener("change", applyMotion);
@@ -77,20 +104,27 @@ function render(day, tasks) {
   $("#projCount").textContent = String(day.pulse.length).padStart(2, "0");
   $("#empty").hidden = day.pulse.length > 0;
 
-  // Tasks view: the day's list, read-only (editing lives in the expanded view).
+  // Pending tasks and suggestions have different actions.
   const n = tasks.pending.length;
   $("#taskBox").hidden = !inTasks;
   $("#taskCount").textContent = String(n).padStart(2, "0");
-  const tl = $("#taskList"); tl.textContent = "";
+  const tl = $("#taskList");
+  const focused = document.activeElement?.dataset.taskId;
+  const scroll = tl.scrollTop;
+  tl.textContent = "";
+  if (n <= MAX_TASKS) showAllTasks = false;
   if (inTasks) {
     const byId = Object.fromEntries(day.pulse.map((p) => [p.project_id, p]));
-    for (const t of tasks.pending.slice(0, MAX_TASKS)) {
+    for (const t of (showAllTasks ? tasks.pending : tasks.pending.slice(0, MAX_TASKS))) {
       const proj = t.project_id && byId[t.project_id];
-      tl.append(el("li", { class: "wtask" + (t.project_name ? " linked" : ""), role: "button", tabindex: "0",
-          onclick: () => expand("tasks"), onkeydown: (e) => { if (e.key === "Enter") expand("tasks"); } },
-        el("span", { class: "tick" }),
+      const button = el("button", { type: "button", class: "wtask" + (t.project_name ? " linked" : ""),
+          "data-task-id": t.id, "aria-label": "Completar " + t.title,
+          "aria-disabled": completing.has(t.id) ? "true" : null,
+          onclick: (e) => completeTask(t, e.currentTarget, e) },
+        el("span", { class: "tick", "aria-hidden": "true" }),
         el("span", { class: "ttext" }, t.title, t.project_name
-          ? el("span", { class: "tproj" }, proj ? Emblems.of(proj, 12) : null, t.project_name) : null)));
+          ? el("span", { class: "tproj" }, proj ? Emblems.of(proj, 12) : null, t.project_name) : null));
+      tl.append(el("li", {}, button));
     }
     if (!n) tl.append(el("li", { class: "quiet wtask-empty" }, "Sin tareas pendientes"));
     // «Sugerido para hoy» (read-only here: choosing happens in the expanded view)
@@ -102,7 +136,10 @@ function render(day, tasks) {
     }
   }
   $("#taskMore").hidden = !inTasks || n <= MAX_TASKS;
-  $("#taskMore").textContent = n > MAX_TASKS ? `y ${n - MAX_TASKS} más` : "";
+  $("#taskMore").textContent = showAllTasks ? "Ver menos" : `Ver ${n - MAX_TASKS} más`;
+  $("#taskMore").setAttribute("aria-expanded", String(showAllTasks));
+  tl.scrollTop = scroll;
+  if (focused) tl.querySelector(`[data-task-id="${focused}"]`)?.focus({ preventScroll: true });
 
   // Other activities only when there is something meaningful (same rule as the full view).
   const other = day.other.filter((o) => o.kind !== "unlabeled" || day.other.length > 1);
@@ -128,8 +165,10 @@ function fit() {
 }
 
 async function load(opened = false) {
+  const request = ++loading;
   try {
     const [day, tasks, ui] = await Promise.all([get("/api/day"), get("/api/tasks"), get("/api/ui")]);
+    if (request !== loading) return;
     prefs = ui;
     applyMotion();
     last = [day, tasks];
@@ -169,8 +208,8 @@ async function syncShell() {
   $("#pinBtn").setAttribute("aria-pressed", String(!!st.on_top));
 }
 
-async function switchView() {
-  const next = prefs.view === "tasks" ? "projects" : "tasks";
+async function switchView(next = prefs.view === "tasks" ? "projects" : "tasks") {
+  if (next === prefs.view) return;
   try { prefs = await setPrefs({ view: next }); } catch (e) { return; }
   if (!last) return;
   const w = $("#widget");
@@ -195,7 +234,12 @@ function devEvent(kind) {
   if (kind === "wake") FX.wake();
 }
 
-$("#viewBtn").onclick = switchView;
+$("#viewBtn").onclick = (event) => switchView(event.target.closest("[data-v]")?.dataset.v);
+$("#taskMore").onclick = () => {
+  showAllTasks = !showAllTasks;
+  render(...last);
+  if (showAllTasks) $("#taskList").querySelectorAll("button")[MAX_TASKS]?.focus();
+};
 $("#densityBtn").onclick = async () => {
   try { prefs = await setPrefs({ density: prefs.density === "normal" ? "compact" : "normal" }); } catch (e) { return; }
   if (last) render(...last);
@@ -203,7 +247,7 @@ $("#densityBtn").onclick = async () => {
 $("#expandBtn").onclick = () => expand();
 $("#reviewDay").onclick = () => expand({ review: true });
 $("#otherLine").onclick = () => expand();
-$("#tasksLine").onclick = () => expand("tasks");
+$("#tasksLine").onclick = () => switchView("tasks");
 $("#hideBtn").onclick = () => shell() && shell().hide();
 $("#pinBtn").onclick = async () => {
   const st = await shell().toggle_on_top();
