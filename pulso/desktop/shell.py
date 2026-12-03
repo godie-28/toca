@@ -662,12 +662,24 @@ def main(argv=None):
                     wait_js(v2win, "S.st.today.some(t => t.title === 'Prueba del widget')")
                     v2win.evaluate_js("if (document.querySelector('#plan-review').open) document.querySelector('#review-later').click(); true")
                 button = "document.querySelector('[data-win=compact]')"
-                if api.update_check().get("enabled"):
-                    deadline = time.monotonic() + 12
-                    visible = "document.querySelector('#upd-btn').getBoundingClientRect().width > 0"
-                    while not v2win.evaluate_js(visible) and time.monotonic() < deadline:
-                        time.sleep(0.2)
-                    report["update_button_visible"] = v2win.evaluate_js(visible)
+                offer_matches = ("(() => { const b = document.querySelector('#upd-btn'); return !!b?.dataset.updateState "
+                                 "&& (b.offsetWidth > 0) === (b.dataset.updateState === 'available'); })()")
+                wait_js(v2win, offer_matches)
+                if smoke_task:
+                    original_update = api._update
+                    check_offer = "window.dispatchEvent(new Event('pywebviewready')); true"
+                    visible = "document.querySelector('#upd-btn').offsetWidth > 0"
+                    try:
+                        for available in (True, False):
+                            info = {"enabled": True, "available": available, "current": "test", "latest": "test-nueva"}
+                            api._update = lambda action: info if action == "check" else {"ok": False}
+                            v2win.evaluate_js(check_offer)
+                            wait_js(v2win, visible if available else "!(" + visible + ")")
+                            if available:
+                                report["update_button_visible"] = v2win.evaluate_js(visible)
+                    finally:
+                        api._update = original_update
+                        v2win.evaluate_js(check_offer)
                 report["compact_button_visible"] = v2win.evaluate_js(button + ".getBoundingClientRect().width > 0")
                 v2win.evaluate_js(button + ".click(); true")
                 deadline = time.monotonic() + 8

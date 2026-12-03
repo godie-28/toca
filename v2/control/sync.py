@@ -25,6 +25,7 @@ import os
 import sqlite3
 import time
 import unicodedata
+from contextlib import contextmanager
 from pathlib import Path
 
 from pulso import db as pdb, institutions, projects, tasks, timeutil, workunits
@@ -129,40 +130,119 @@ class Control:
     def _pid(self, cid):
         return v1_id(cid) or self.entities().get(cid)
 
-    def project_for_mother(self, cid):
-        """Give an existing root a task destination on first use, keeping its identity and children."""
+    @contextmanager
+    def _project_edit(self):
+        """Commit project data and hierarchy together, including lazy bindings for older roots."""
         self.conn.execute("ATTACH DATABASE ? AS task_control", (str(self.data / "control.db"),))
         try:
             self.conn.execute("BEGIN IMMEDIATE")
-            e = self.entity(cid)
-            if (not e or e.get("role") != "madre" or e.get("parent") or e.get("merge_into")
-                    or not e.get("name") or e.get("state") in ("cerrado", "descartado")):
-                raise ValueError("Ese proyecto ya no está disponible")
-            pid = self._pid(cid)
-            if pid:
-                if not e.get("v1") or e["v1"]["status"] not in ("active", "waiting", "someday", "paused"):
-                    raise ValueError("Ese proyecto ya no está disponible")
-            else:
-                conn = _NoCommit(self.conn)
-                pid = projects.create_manual(conn, e["name"])
-                status = PORTFOLIO_TO_V1.get(e.get("state")) or "active"
-                if status != "active":
-                    projects.set_status(conn, pid, status, "primera tarea del proyecto madre")
-                if e.get("institution"):
-                    institutions.declare(conn, pid, e["institution"])
-                updated = conn.execute("UPDATE task_control.entities SET project_id=? WHERE control_id=? "
-                                       "AND project_id IS NULL AND retired_at IS NULL", (pid, cid))
-                if updated.rowcount != 1:
-                    raise ValueError("Ese proyecto ya no está disponible")
-                conn.execute("INSERT INTO task_control.profile(control_id, field, value, origin, at) "
-                             "VALUES (?, 'v1status', ?, 'app', ?)", (cid, json.dumps(status), time.time()))
+            yield _NoCommit(self.conn)
             self.conn.commit()
-            return pid
         except Exception:
             self.conn.rollback()
             raise
         finally:
             self.conn.execute("DETACH DATABASE task_control")
+
+    def _open_project_entity(self, cid):
+        if not isinstance(cid, str) or cid not in self.entities():
+            raise ValueError("Elige un proyecto disponible")
+        e = self.entity(cid)
+        if (not e or not e.get("name")
+                or e.get("merge_into") or e.get("state") in ("cerrado", "descartado")
+                or (self._pid(cid) and (not e.get("v1") or e["v1"]["status"] not in
+                                       ("active", "waiting", "someday", "paused")))):
+            raise ValueError("Ese proyecto ya no está disponible")
+        return e
+
+    def _open_mother(self, cid):
+        e = self._open_project_entity(cid)
+        if e.get("role") != "madre" or e.get("parent"):
+            raise ValueError("Ese proyecto ya no está disponible")
+        return e
+
+    def _bind_mother(self, conn, e):
+        cid = e["id"]
+        if e["v1"]:
+            return e["v1"]["project_id"]
+        pid = projects.create_manual(conn, e["name"])
+        status = PORTFOLIO_TO_V1.get(e.get("state")) or "active"
+        if status != "active":
+            projects.set_status(conn, pid, status, "vincular el proyecto")
+        if e.get("institution"):
+            institutions.declare(conn, pid, e["institution"])
+        updated = conn.execute("UPDATE task_control.entities SET project_id=? WHERE control_id=? "
+                               "AND project_id IS NULL AND retired_at IS NULL", (pid, cid))
+        if updated.rowcount != 1:
+            raise ValueError("Ese proyecto ya no está disponible")
+        self._set_project_field(conn, cid, "v1status", status)
+        return pid
+
+    def _set_project_field(self, conn, cid, field, value):
+        conn.execute("INSERT INTO task_control.profile(control_id, field, value, origin, at) "
+                     "VALUES (?, ?, ?, 'app', ?)", (cid, field, json.dumps(value, ensure_ascii=False), time.time()))
+
+    def project_for_mother(self, cid):
+        """Give an existing root a task destination on first use, keeping its identity and children."""
+        with self._project_edit() as conn:
+            return self._bind_mother(conn, self._open_mother(cid))
+
+    def rename_project(self, name, pid=None, mother_id=None):
+        name = " ".join(str(name or "").split())
+        if not name or len(name) > 80:
+            raise ValueError("Escribe un nombre de entre 1 y 80 caracteres")
+        if (pid is None) == (mother_id is None):
+            raise ValueError("Elige un solo proyecto")
+        with self._project_edit() as conn:
+            items = self.app_model()["projects"]
+            if mother_id is not None:
+                source = self._open_mother(mother_id)
+            else:
+                pid = int(pid)
+                source = next((e for e in items if (e.get("v1") or {}).get("project_id") == pid), None)
+                if source is None:
+                    raise ValueError("Ese proyecto ya no está disponible")
+            if any(e["id"] != source["id"] and norm(e.get("name")) == norm(name) for e in items):
+                raise ValueError(f"Ya tienes un proyecto llamado «{name}»")
+            if source["name"] != name:
+                if source["v1"]:
+                    projects.rename(conn, source["v1"]["project_id"], name, source="app")
+                else:
+                    self._set_project_field(conn, source["id"], "name", name)
+
+    def convert_project(self, cid, parent_id):
+        if cid == parent_id:
+            raise ValueError("Elige otro proyecto como destino")
+        with self._project_edit() as conn:
+            parent = self._open_mother(parent_id)
+            if isinstance(cid, str) and cid in self.entities():
+                existing = self.entity(cid)
+                if existing and existing["role"] == "derivado" and existing["parent"] == parent_id:
+                    return
+            source = self._open_mother(cid)
+            pid = self._bind_mother(conn, source)
+            state = source.get("state")
+            if state not in LIVE_PORTFOLIO:
+                state = V1_TO_PORTFOLIO[projects.get(conn, pid)["status"]]
+            for field, value in (("role", "derivado"), ("parent", parent_id),
+                                 ("scope", parent["scope"]), ("state", state)):
+                self._set_project_field(conn, cid, field, value)
+            projects.log(conn, pid, "converted_to_branch", f"Tarea madre de {parent['name']}")
+
+    def promote_branch(self, cid, parent_id):
+        """Detach only this branch. Its units, descendants and history keep their existing IDs."""
+        if not isinstance(parent_id, str) or not parent_id or cid == parent_id:
+            raise ValueError("Elige una tarea madre dentro de un proyecto")
+        with self._project_edit() as conn:
+            source = self._open_project_entity(cid)
+            if source["role"] == "madre" and source["parent"] is None:
+                return  # The same conversion was already saved.
+            if source["parent"] != parent_id or source.get("state") not in LIVE_PORTFOLIO:
+                raise ValueError("La tarea madre cambió de ubicación o ya no está disponible")
+            for field, value in (("parent", None), ("role", "madre"), ("scope", "madres")):
+                self._set_project_field(conn, cid, field, value)
+            if source["v1"]:
+                projects.log(conn, source["v1"]["project_id"], "promoted_to_project", f"Proyecto independiente desde {parent_id}")
 
     def _units(self, pid):
         refs = workunits.today_refs(self.tconn)

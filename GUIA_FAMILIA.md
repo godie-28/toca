@@ -43,7 +43,9 @@ Usa **Proyectos / Tareas** para alternar lo que ves. Pulsa el botón de las dos 
 3. Si quieres, divide el proyecto en partes con **+ Nueva parte**. Es opcional.
 4. Cada día, abre una tarea y pulsa **Hacer hoy**. También puedes pulsar **Hoy →** en «Pendientes», dentro de Hoy toca.
 
-Para cambiar el nombre o eliminar un proyecto, ábrelo: los botones están en el panel de la derecha.
+Para cambiar el nombre, abre el proyecto y pulsa **Editar proyecto → Cambiar nombre**. Si lo creaste como proyecto y pertenece a otro, elige **Convertir en tarea madre**, selecciona el proyecto de destino y pulsa **Convertir**. Sus tareas, fechas e historial lo acompañan. En el mismo panel puedes eliminar el proyecto.
+
+Para independizar una tarea madre, selecciónala en el árbol y pulsa **Convertir en proyecto**. Aparecerá en **Mis proyectos** con sus tareas, fechas e historial.
 
 **Rutinas** (las tarjetas pequeñas de «Pendientes»): pulsa una para pasarla a Hoy toca, o el ✓ si ya la hiciste.
 - **✎ Editar** abre «Mis rutinas»: arriba las tuyas (toca el nombre para cambiarlo, el icono para cambiarlo,
@@ -57,7 +59,7 @@ Para cambiar el nombre o eliminar un proyecto, ábrelo: los botones están en el
 
 **Claro u oscuro**: usa el botón de arriba a la izquierda.
 
-**Buscar actualización** consulta GitHub. Cuando hay una versión nueva, el botón muestra **Actualizar a …**. En Windows, Toca descarga el ejecutable y se vuelve a abrir. En Mac, **Descargar para Mac** abre el ZIP para tu procesador. Cierra Toca, reemplaza Toca.app en Aplicaciones y ábrela de nuevo. Tus tareas se conservan.
+Toca comprueba al abrir y cada seis horas si hay una versión nueva para tu equipo. Solo entonces aparece **Actualizar a …**. En Windows, Toca descarga el ejecutable y se vuelve a abrir. En Mac, **Descargar para Mac** abre el ZIP para tu procesador. Cierra Toca, reemplaza Toca.app en Aplicaciones y ábrela de nuevo. Tus tareas se conservan.
 
 Si tienes la versión 1.1.2 para Mac, usa **Ayuda → Descargar actualizaciones…** para instalar esta primera actualización.
 

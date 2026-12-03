@@ -246,14 +246,11 @@ def act(ctl, action, body) -> dict:
     elif action == "add_project":                      # «Nuevo proyecto» in Mis proyectos (copies to share)
         return ctl.add_project(body.get("name"))
     elif action == "rename_project":
-        pid = int(body["project_id"])
-        name = " ".join(str(body.get("name") or "").split())
-        if not name:
-            raise ValueError("El nombre no puede quedar vacío")
-        others = [e for e in ctl.app_model()["projects"] if (e.get("v1") or {}).get("project_id") != pid]
-        if any(ctl_norm(e.get("name")) == ctl_norm(name) for e in others):
-            raise ValueError(f"Ya tienes un proyecto llamado «{name}»")
-        projects.rename(ctl.conn, pid, name, source="app")
+        ctl.rename_project(body.get("name"), body.get("project_id"), body.get("mother_id"))
+    elif action == "convert_project":
+        ctl.convert_project(body.get("id"), body.get("parent_id"))
+    elif action == "promote_branch":
+        ctl.promote_branch(body.get("id"), body.get("parent_id"))
     elif action == "delete_project":                   # recorded state, nothing erased (its history stays)
         pid = int(body["project_id"])
         for w in workunits.for_project(ctl.conn, pid):

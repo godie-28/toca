@@ -207,6 +207,7 @@ function renderTree(v, E) {
         <nav class="tv-projects" id="tv-projects" aria-label="Cambiar de proyecto"></nav>
         <div class="tv-tools">
           <span class="tv-legend" aria-hidden="true"${SIMPLE ? " hidden" : ""}><i class="s-dev"></i>en desarrollo<i class="s-inc"></i>incubación<i class="s-wait"></i>en espera<i class="s-pause"></i>pausado<i class="s-res"></i>reserva</span>
+          <button class="key sm ghost" id="tv-edit" type="button">Editar proyecto</button>
           <button class="key sm ghost" id="tv-units" aria-pressed="false" title="Mostrar u ocultar las tareas pendientes">${W("Unidades", "Tareas")}</button>
           <button class="key sm ghost" id="tv-out" title="Alejar (−)">−</button><span class="tv-zoom mono" id="tv-zoom">100%</span>
           <button class="key sm ghost" id="tv-in" title="Acercar (+)">+</button>
@@ -232,6 +233,7 @@ function renderTree(v, E) {
       nav.scrollLeft += e.deltaY * step;
       if (nav.scrollLeft !== before) e.preventDefault();
     }, { passive: false });
+    $("#tv-edit").onclick = () => { select(T.root); $("#pn-ren")?.focus(); };
     $("#tv-history").onclick = openTaskHistory;
     $("#tv-back").onclick = closeTree;
     $("#tv-fit").onclick = () => fit(true);
@@ -244,6 +246,7 @@ function renderTree(v, E) {
     });
     wireStage();
   }
+  $("#tv-edit").hidden = mi < 0 && !(SIMPLE && root.project_id);
   $(".tv").style.setProperty("--acc", acc);
   T.tree = buildTree(E);
   T.nodes = layout(T.tree);
@@ -560,10 +563,39 @@ function renameInPanel(n) {
     const name = inp.value.trim();
     if (!name) return inp.focus();
     if (name === r.name) return renderPanel();
-    try { A.st = await call("/api/app/rename_project", { project_id: r.project_id, name }); }
+    try { A.st = await call("/api/app/rename_project", A.st.mothers.includes(r.id) ? { mother_id: r.id, name } : { project_id: r.project_id, name }); }
     catch (err) { toast(err.message); return inp.focus(); }
     toast("Nombre cambiado");
     renderMis();
+  };
+}
+function convertInPanel(n) {
+  const area = $("#pn-own"), E = ents();
+  const targets = A.st.mothers.map(id => E[id]).filter(p => p && p.id !== n.id && !p.merge_into &&
+    !["cerrado", "descartado"].includes(p.state) && (!p.v1 || ["active", "waiting", "someday", "paused"].includes(p.v1.status)));
+  area.innerHTML = targets.length ? `<form class="pn-move" id="pn-move">
+    <label for="pn-target">Proyecto de destino</label>
+    <select class="sel" id="pn-target" required><option value="">Elige un proyecto…</option>${targets.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>
+    <p class="pn-note">Sus tareas e historial se moverán con ella.</p>
+    <div class="pn-acts"><button class="key sm go" type="submit" disabled>Convertir</button><button class="key sm ghost" type="button" id="pn-move-x">Cancelar</button></div></form>`
+    : `<p class="pn-note">Crea otro proyecto para poder elegirlo como destino.</p><button class="key sm ghost" id="pn-move-x">Volver</button>`;
+  $("#pn-move-x").onclick = () => { renderPanel(); $("#pn-convert")?.focus(); };
+  const form = $("#pn-move");
+  if (!form) { $("#pn-move-x").focus(); return; }
+  const target = $("#pn-target"), submit = form.querySelector('[type="submit"]');
+  target.focus();
+  target.onchange = () => { submit.disabled = !target.value; };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const dest = target.value;
+    if (!dest || submit.disabled) return;
+    submit.disabled = true;
+    try { A.st = await call("/api/app/convert_project", { id: n.id, parent_id: dest }); }
+    catch (err) { toast(err.message); submit.disabled = false; return; }
+    T.root = dest; T.sel = n.id; T.cam = null; T.pos = {}; T.exp[n.id] = true;
+    renderMis();
+    if (T.sel) reveal(T.sel);
+    toast(`Tarea madre de ${E[dest].name}`);
   };
 }
 function deleteInPanel(n) {
@@ -691,11 +723,19 @@ function renderPanel() {
     const open = units.filter((u) => u.state === "committed" || u.state === "in_progress"), props = units.filter((u) => u.state === "proposed");
     const merged = (r.merged_here || []).map((k) => E[k]).filter(Boolean);
     h += SIMPLE ? `<div class="lbl">${n.kind === "mother" ? "Proyecto" : "Tarea madre"}</div><h2 id="pn-name-h">${esc(r.name)}</h2>
-      ${r.project_id ? `<div class="pn-acts pn-own"><button class="key sm ghost" id="pn-ren">Cambiar nombre</button><button class="key sm ghost warn" id="pn-del">${n.kind === "mother" ? "Eliminar proyecto" : "Eliminar tarea madre"}</button></div>`
-        : ""}
       ${r.state && r.state !== "en desarrollo" && n.kind !== "mother" ? `<div class="pn-nat">Estado: ${esc(r.state)}</div>` : ""}`
-      : `<div class="lbl">${n.kind === "mother" ? "Proyecto" : "Tarea madre"}${r.state ? " · " + esc(r.state) : ""}</div><h2>${esc(r.name)}</h2>
+      : `<div class="lbl">${n.kind === "mother" ? "Proyecto" : "Tarea madre"}${r.state ? " · " + esc(r.state) : ""}</div><h2 id="pn-name-h">${esc(r.name)}</h2>
       <div class="pn-inst">${embEl(r.institution_key, 22)}<span>${esc(r.emblem ? "Emblema elegido" : r.institution_key ? r.institution || "" : "Sin insignia")}</span></div>`;
+    const isProject = A.st.mothers.includes(r.id);
+    const isBranch = n.kind === "branch";
+    const canRename = isProject || (SIMPLE && r.project_id);
+    if (canRename || isBranch) {
+      h += `<div class="pn-acts pn-own" id="pn-own">
+        ${canRename ? '<button class="key sm ghost" id="pn-ren">Cambiar nombre</button>' : ""}
+        ${isBranch ? '<button class="key sm ghost" id="pn-promote" type="button">Convertir en proyecto</button>' : ""}
+        ${isProject ? '<button class="key sm ghost" id="pn-convert">Convertir en tarea madre</button>' : ""}
+        ${SIMPLE && r.project_id ? `<button class="key sm ghost warn" id="pn-del">${n.kind === "mother" ? "Eliminar proyecto" : "Eliminar tarea madre"}</button>` : ""}</div>`;
+    }
     if (r.project_id) h += `<div class="pn-emb"><button type="button" class="key sm ghost" id="pn-emb">${embEl(r.institution_key, 18)}<span>${r.emblem ? "Cambiar emblema" : "Elegir emblema"}</span></button></div>`;
     h += `
       ${!r.task_progress.pending ? `<p class="pn-note">${n.kind === "mother" ? (r.has_task_history ? `¡Estás al día con ${esc(r.name)}!` : "Añade tu primera tarea para empezar.") : (r.task_progress.done ? "¡Tarea madre completada!" : "Añade tu primera Tarea Diaria.")}</p>` : ""}
@@ -763,5 +803,19 @@ function renderPanel() {
   };
   const ren = $("#pn-ren"), del = $("#pn-del");
   if (ren) ren.onclick = () => renameInPanel(n);
+  const convert = $("#pn-convert");
+  if (convert) convert.onclick = () => convertInPanel(n);
+  const promote = $("#pn-promote");
+  if (promote) promote.onclick = async () => {
+    promote.disabled = true;
+    try { A.st = await call("/api/app/promote_branch", { id: n.id, parent_id: n.ref.parent }); }
+    catch (err) { toast(err.message); promote.disabled = false; return; }
+    if (T.sel === n.id && S.mode === "mis") {
+      T.root = n.id; T.cam = null; T.pos = {}; T.exp[n.id] = true;
+      renderMis();
+      $("#pn-ren")?.focus({ preventScroll: true });
+    } else rerender();
+    toast(`«${n.ref.name}» ya es un proyecto`);
+  };
   if (del) del.onclick = () => deleteInPanel(n);
 }

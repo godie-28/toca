@@ -22,7 +22,8 @@ def exercise(window, widget, creating):
     if not window.events.loaded.wait(30):
         raise RuntimeError("WebKit no terminó de cargar")
     wait_for("document.documentElement.dataset.familia === '1' && !!document.querySelector('#focus').innerText")
-    wait_for("document.querySelector('#upd-btn').getBoundingClientRect().width > 0")
+    wait_for("(() => { const b = document.querySelector('#upd-btn'); return !!b?.dataset.updateState "
+             "&& (b.offsetWidth > 0) === (b.dataset.updateState === 'available'); })()")
     if creating:
         window.evaluate_js("""document.querySelector('#add-title').value = 'Prueba macOS';
                               document.querySelector('#add').requestSubmit(); true""")

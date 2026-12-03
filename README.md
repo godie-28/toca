@@ -12,7 +12,7 @@ En **Mis proyectos** organizas lo que quieres hacer en partes y tareas. Cada vez
 
 Mientras trabajas, la **vista compacta** mantiene la tarea actual y el reloj en una pequeña ventana, para que puedas seguir con lo tuyo sin perder el hilo.
 
-Toca funciona sin conexión y sin crear una cuenta. Tus tareas, proyectos y rutinas se guardan en tu computador. Cuando quieras buscar y descargar una nueva versión, puedes hacerlo desde «Actualizar app» con conexión a internet.
+Toca funciona sin conexión y sin crear una cuenta. Tus tareas, proyectos y rutinas se guardan en tu computador. Con conexión a internet, Toca comprueba si hay una versión nueva y muestra «Actualizar a …» cuando está lista para descargar.
 
 Abres Toca, eliges qué hacer ahora y empiezas.
 

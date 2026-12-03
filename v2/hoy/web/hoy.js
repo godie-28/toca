@@ -1640,37 +1640,30 @@ window.addEventListener("pywebviewready", () => {
   grip.addEventListener("pointercancel", end);
 });
 
-/* La edición familiar consulta el canal estable al abrir, a petición y cada seis horas. */
+/* La edición familiar consulta el canal estable al abrir y cada seis horas. */
 (function updates() {
   const btn = document.getElementById("upd-btn");
   const shellApi = () => window.pywebview?.api?.update_check ? window.pywebview.api : null;
-  let info;
-  let pending;
+  let info, pending;
+  function showOffer(result) {
+    info = result?.enabled && result?.available === true && result.latest ? result : null;
+    btn.hidden = !info;
+    btn.dataset.updateState = info ? "available" : "hidden";
+    btn.textContent = info ? `Actualizar a ${info.latest}` : "";
+    btn.title = info ? `Tienes Toca ${info.current}` : "";
+    const tools = document.getElementById("bar-tools");
+    tools.hidden = !info && document.getElementById("theme-btn").hidden;
+    if (!info && document.querySelector(".upd-pick")) closeIconPicker();
+  }
   function check() {
     const api = shellApi();
-    if (!api) return Promise.resolve();
-    if (pending) return pending;
-    pending = api.update_check().then(result => {
-      info = result;
-      btn.hidden = !info?.enabled;
-      if (!btn.hidden) {
-        document.getElementById("bar-tools").hidden = false;
-        btn.textContent = info.available ? `Actualizar a ${info.latest}` : "Buscar actualización";
-        btn.title = info.available ? `Tienes Toca ${info.current}` : "Consultar la última versión en GitHub";
-      }
-    }).catch(() => { if (info) info = { ...info, available: false, error: true }; })
+    if (!api || pending) return;
+    pending = Promise.resolve().then(() => api.update_check())
+      .then(showOffer, () => showOffer(null))
       .finally(() => { pending = null; });
-    return pending;
   }
-  btn.onclick = async () => {
-    if (!info?.available) {
-      btn.disabled = true;
-      try { await check(); } finally { btn.disabled = false; }
-      if (!info?.available) {
-        toast(info?.error ? "No se pudo consultar GitHub. Vuelve a intentarlo." : `Toca ${info?.current} está al día.`);
-        return;
-      }
-    }
+  btn.onclick = () => {
+    if (!info) return;
     closeIconPicker();
     const mac = info.installer === "mac";
     const pop = el("div", "icon-pick upd-pick plate");

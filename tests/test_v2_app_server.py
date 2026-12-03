@@ -72,6 +72,151 @@ class ServerTest(unittest.TestCase):
         with urllib.request.urlopen(req) as r:
             return json.loads(r.read())
 
+    def test_convert_project_keeps_identity_hierarchy_agenda_and_history(self):
+        def named(st, name):
+            return next(p for p in st["projects"] if p["name"] == name)
+
+        def add(name):
+            return named(self.post("/api/app/add_project", {"name": name}), name)
+
+        source, target = add("Portada"), add("Editorial")
+        cid, dest = source["id"], target["id"]
+        pid = source["project_id"]
+        branch = named(self.post("/api/app/add_branch", {"name": "Imprenta", "parent_id": cid}), "Imprenta")
+        for title, owner, tomorrow in (("Medidas", pid, False), ("Entrega", pid, True),
+                                       ("Boceto", pid, False), ("Papel", branch["project_id"], False)):
+            self.post("/api/hoy/add", {"title": title, "project_id": owner, "tomorrow": tomorrow})
+        before = self.get("/api/hoy/state")
+        done = next(t for t in before["today"] if t["title"] == "Boceto")
+        self.post("/api/hoy/complete", {"task_id": done["id"]})
+        before = self.get("/api/hoy/state")
+
+        for name in ("  ", "editorial", "a" * 81):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post("/api/app/rename_project", {"mother_id": cid, "name": name})
+        self.post("/api/app/rename_project", {"mother_id": cid, "name": "Nueva  portada"})
+        for invalid in (cid, branch["id"], "desconocido", None):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post("/api/app/convert_project", {"id": cid, "parent_id": invalid})
+        self.assertIn(cid, self.get("/api/app/state")["mothers"])
+        for _ in range(2):
+            st = self.post("/api/app/convert_project", {"id": cid, "parent_id": dest})
+        moved = named(st, "Nueva portada")
+        self.assertNotIn(cid, st["mothers"])
+        self.assertEqual((moved["id"], moved["project_id"], moved["role"], moved["parent"]), (cid, pid, "derivado", dest))
+        self.assertEqual(moved["children"], [branch["id"]])
+        self.assertEqual(named(st, "Editorial")["children"], [cid])
+        self.assertEqual(moved["task_progress"], {"pending": 3, "done": 1})
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/app/convert_project", {"id": dest, "parent_id": cid})
+        after = self.get("/api/hoy/state")
+        for day in ("today", "tomorrow", "done"):
+            def ids(st):
+                return sorted((t["id"], t["title"], t["work_unit_id"], t["project_id"]) for t in st[day])
+            self.assertEqual(ids(before), ids(after))
+        for owner in (pid, branch["project_id"]):
+            rel = after["rel"][str(owner)]
+            self.assertEqual(rel["mother"], dest)
+            self.assertFalse(rel["is_mother"])
+
+    def test_promote_existing_branch_with_history_and_descendants(self):
+        root, cid = "madre:editorial", "claude:taller"
+        self.file.write_text(DOC.format(site=self.site) + """
+## Proyectos madre
+
+### Editorial
+- id: madre:editorial
+- tipo: madre
+- institución: sin confirmar
+
+### Taller
+- id: claude:taller
+- tipo: línea
+- estado: en espera
+- padre: madre:editorial
+- institución: sin confirmar
+""", encoding="utf-8")
+        plan = self.get("/api/control/plan")
+        self.post("/api/control/apply", {"selected": [c["key"] for c in plan["changes"] if c["direction"] == "to_app"]})
+        def by_id(st):
+            return {p["id"]: p for p in st["projects"]}
+        pid = by_id(self.get("/api/app/state"))[cid]["project_id"]
+        for name, parent in (("Impresión", cid), ("Catálogo", root)):
+            self.post("/api/app/add_branch", {"name": name, "parent_id": parent})
+        branch = next(p for p in self.get("/api/app/state")["projects"] if p["name"] == "Impresión")
+        for title, owner, tomorrow in (("Prueba", pid, False), ("Papel", branch["project_id"], True), ("Boceto", pid, False)):
+            self.post("/api/hoy/add", {"title": title, "project_id": owner, "tomorrow": tomorrow})
+        task = next(t for t in self.get("/api/hoy/state")["today"] if t["title"] == "Boceto")
+        self.post("/api/hoy/complete", {"task_id": task["id"]})
+        before = by_id(self.get("/api/app/state"))
+        agenda = self.get("/api/hoy/state")
+        for source, parent in ((cid, cid), (cid, branch["id"]), ("ausente", root), (cid, None)):
+            with self.assertRaises(urllib.error.HTTPError):
+                self.post("/api/app/promote_branch", {"id": source, "parent_id": parent})
+        self.assertEqual(by_id(self.get("/api/app/state"))[cid]["parent"], root)
+        for _ in range(2):
+            st = self.post("/api/app/promote_branch", {"id": cid, "parent_id": root})
+        after = by_id(st)
+        self.assertEqual(st["mothers"].count(cid), 1)
+        self.assertIn(root, st["mothers"])
+        self.assertEqual((after[cid]["parent"], after[cid]["role"]), (None, "madre"))
+        for key in ("name", "project_id", "state", "units", "children", "task_progress", "has_task_history"):
+            self.assertEqual(after[cid][key], before[cid][key], key)
+        self.assertEqual(after[cid]["task_progress"], {"done": 1, "pending": 2})
+        self.assertEqual(after[root]["children"], [i for i in before[root]["children"] if i != cid])
+        updated = self.get("/api/hoy/state")
+        for day in ("today", "tomorrow", "done"):
+            self.assertEqual([(t["id"], t["work_unit_id"], t["project_id"], t["title"]) for t in agenda[day]],
+                             [(t["id"], t["work_unit_id"], t["project_id"], t["title"]) for t in updated[day]])
+        self.assertTrue(updated["rel"][str(pid)]["is_mother"])
+        self.assertEqual(updated["rel"][str(branch["project_id"])]["mother"], cid)
+        from v2.control.sync import Control
+        ctl = Control(self.app.ctl.data, self.file)
+        try:
+            persisted = ctl.entity(cid)
+            self.assertIsNone(persisted["parent"])
+            self.assertEqual(persisted["state"], "en espera")
+            file_project = next(p for p in ctl.read_file()["model"]["projects"] if p["id"] == cid)
+            self.assertEqual((file_project["role"], file_project["parent"]), ("madre", None))
+        finally:
+            ctl.close()
+        st = self.post("/api/app/convert_project", {"id": cid, "parent_id": root})
+        self.assertEqual(by_id(st)[cid]["project_id"], pid)
+        self.assertIn(cid, by_id(st)[root]["children"])
+
+    def test_convert_legacy_root_without_original_project_id(self):
+        cid = "madre:taller"
+        self.file.write_text(DOC.format(site=self.site) + """
+## Proyectos madre
+
+### Taller
+- id: madre:taller
+- tipo: madre
+- institución: sin confirmar
+""", encoding="utf-8")
+        plan = self.get("/api/control/plan")
+        self.post("/api/control/apply", {"selected": [c["key"] for c in plan["changes"] if c["direction"] == "to_app"]})
+        target = self.post("/api/app/add_project", {"name": "Estudio"})
+        dest = next(p["id"] for p in target["projects"] if p["name"] == "Estudio")
+        renamed = self.post("/api/app/rename_project", {"mother_id": cid, "name": "Mi taller"})
+        self.assertIsNone(next(p["project_id"] for p in renamed["projects"] if p["id"] == cid))
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/app/convert_project", {"id": cid, "parent_id": "ausente"})
+        moved = self.post("/api/app/convert_project", {"id": cid, "parent_id": dest})
+        item = next(p for p in moved["projects"] if p["id"] == cid)
+        self.assertEqual((item["state"], item["name"], item["parent"]), ("en desarrollo", "Mi taller", dest))
+        self.assertTrue(item["project_id"])
+        st = self.post("/api/hoy/add", {"project_id": item["project_id"], "title": "Probar la mesa"})
+        self.assertEqual(st["rel"][str(item["project_id"])]["mother"], dest)
+        self.assertIn(dest, self.file.read_text(encoding="utf-8"))
+        from v2.control.sync import Control
+        ctl = Control(self.app.ctl.data, self.file)
+        try:
+            self.assertEqual(ctl.entity(cid)["parent"], dest)
+            self.assertEqual(ctl.entity(cid)["v1"]["project_id"], item["project_id"])
+        finally:
+            ctl.close()
+
     def test_daily_tasks_limit_and_project_history(self):
         def project(st,name):
             return next(p for p in st["projects"] if p["name"] == name)

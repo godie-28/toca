@@ -213,6 +213,9 @@
 .gx-intro p { margin: 0 0 8px; color: var(--ink-2); }
 .gx-intro ol { margin: 0; padding-left: 20px; color: var(--ink-2); line-height: 1.6; }
 .pn-own { margin: 4px 0 10px; }
+.pn-move { display: grid; gap: 8px; width: 100%; min-width: 0; }
+.pn-move .sel { width: 100%; min-width: 0; }
+.pn-move .pn-note { margin: 0; }
 .pn-ren { display: flex; gap: 6px; align-items: center; }
 .pn-ren .field { flex: 1; min-width: 0; font: inherit; }
 .pn-confirm { margin: 6px 0 12px; padding: 10px 12px; border: 1.5px solid var(--orange); border-radius: 6px; background: var(--orange-wash); }
