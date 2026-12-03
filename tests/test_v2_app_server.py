@@ -72,6 +72,94 @@ class ServerTest(unittest.TestCase):
         with urllib.request.urlopen(req) as r:
             return json.loads(r.read())
 
+    def test_daily_tasks_limit_and_project_history(self):
+        def project(st,name):
+            return next(p for p in st["projects"] if p["name"] == name)
+        root = project(self.post("/api/app/add_project", {"name": "Estudio"}), "Estudio")
+        group = project(self.post("/api/app/add_branch", {"name": "Portada", "parent_id": root["id"]}), "Portada")
+        st = self.post("/api/hoy/add", {"project_id": group["project_id"], "title": "Tintas", "tomorrow": True})
+        task = next(t for t in st["tomorrow"] if t["title"] == "Tintas")
+        self.assertTrue(task["work_unit_id"])
+        edit = {"task_id": task["id"], "at": "09:15"}
+        self.post("/api/hoy/edit_task", {**edit, "until": "13:15"})
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/hoy/edit_task", {**edit, "until": "13:16", "title": "Cambio inválido"})
+        saved = self.get("/api/hoy/state")["tomorrow"][0]
+        self.assertEqual((saved["title"], saved["until"]), ("Tintas", "13:15"))
+        st = self.post("/api/hoy/add", {"title":"Una tarea suelta"})
+        loose = next(t for t in st["today"] if not t["project_id"])
+        self.post("/api/hoy/edit_task", {"task_id":loose["id"], "at":"07:00", "until":"12:00"})
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/hoy/edit_task", {"task_id":loose["id"], "project_id":group["project_id"]})
+        tree = self.post("/api/app/complete_unit", {"work_unit_id": task["work_unit_id"]})
+        self.assertEqual(project(tree, "Portada")["task_progress"], {"done": 1, "pending": 0})
+        proposed = self.post("/api/app/add_unit", {"project_id":group["project_id"], "title":"Prueba de papel", "state":"proposed"})
+        wid = next(u["id"] for u in project(proposed, "Portada")["units"] if u["title"] == "Prueba de papel")
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/hoy/do_today", {"work_unit_id": wid})
+        st = self.post("/api/hoy/do_today", {"work_unit_id": wid, "commit_proposal": True})
+        self.assertEqual(len([t for t in st["today"] if t["work_unit_id"] == wid]), 1)
+
+    def test_mother_task_celebrates_in_its_open_project(self):
+        def entity(st, name):
+            return next(p for p in st["projects"] if p["name"] == name)
+        root = entity(self.post("/api/app/add_project", {"name": "Editorial"}), "Editorial")
+        self.assertEqual(root["task_progress"], {"done": 0, "pending": 0})
+        group = entity(self.post("/api/app/add_branch", {"parent_id": root["id"], "name": "Nueva portada"}), "Nueva portada")
+        def add(owner, title, state):
+            st = self.post("/api/app/add_unit", {"project_id": owner["project_id"], "title": title, "state": state})
+            return next(u["id"] for u in entity(st, owner["name"])["units"] if u["title"] == title)
+        later = add(root, "Siguiente edición", "committed")
+        first = add(group, "Boceto", "committed")
+        last = add(group, "Color", "proposed")
+        finish = lambda w: self.post("/api/app/complete_unit", {"work_unit_id": w})
+        self.assertNotEqual(finish(first)["reward"]["level"], "cinematic")
+        self.post("/api/app/commit_unit", {"work_unit_id": last, "today": True})
+        tid = next(t["id"] for t in self.get("/api/hoy/state")["today"] if t["work_unit_id"] == last)
+        r = self.post("/api/hoy/complete", {"task_id": tid})["reward"]
+        self.assertEqual((r["level"], r["mother_name"], r["project_name"], r["child_count"]),
+                         ("cinematic", "Nueva portada", "Editorial", 2))
+        self.assertNotIn("current_project", r)
+        self.assertNotIn("reward", finish(last))
+        self.post("/api/app/reopen_unit", {"work_unit_id": last})
+        self.assertEqual(finish(last)["reward"]["mother_name"], "Nueva portada")
+        st = finish(later)
+        self.assertEqual(st["reward"]["current_project"], "Editorial")
+        self.assertNotEqual(st["reward"]["level"], "cinematic")
+        self.assertEqual(entity(st, "Editorial")["task_progress"], {"done": 3, "pending": 0})
+        self.assertIn(root["id"], st["mothers"])
+        add(root, "Otro número", "committed")
+        self.assertEqual(entity(self.get("/api/app/state"), "Editorial")["task_progress"]["pending"], 1)
+
+    def test_project_remembers_archived_work_and_counts_tomorrow(self):
+        from pulso import tasks
+        root = next(p for p in self.post("/api/app/add_project", {"name": "Estudio"})["projects"] if p["name"] == "Estudio")
+        pid = root["project_id"]
+        def read():
+            return next(p for p in self.get("/api/app/state")["projects"] if p["id"] == root["id"])
+        self.assertFalse(read()["has_task_history"])
+        conn = self.app.store.tconn
+        old = tasks.create(conn, "Una tarea antigua", project_id=pid)
+        tasks.complete(conn, old["id"])
+        with conn:
+            conn.execute("UPDATE tasks SET archived_at=closed_at WHERE id=?", (old["id"],))
+        self.assertTrue(read()["has_task_history"])
+        self.assertEqual(read()["task_progress"], {"done": 1, "pending": 0})
+        tasks.create(conn, "Para mañana", project_id=pid, tomorrow=True)
+        self.assertEqual(read()["task_progress"], {"done": 1, "pending": 1})
+
+    def test_checklist_survives_assignment_and_rewards_the_named_task(self):
+        root = next(p for p in self.post("/api/app/add_project", {"name": "Taller"})["projects"] if p["name"] == "Taller")
+        task = self.post("/api/hoy/add", {"title": "Preparar mesa"})["today"][0]
+        sid = self.post("/api/hoy/sub_add", {"task_id": task["id"], "title": "Limpiar"})["today"][0]["subtasks"][0]["id"]
+        moved = self.post("/api/hoy/edit_task", {"task_id": task["id"], "project_id": root["project_id"]})["today"][0]
+        action = {"work_unit_id": moved["work_unit_id"]}
+        with self.assertRaises(urllib.error.HTTPError):
+            self.post("/api/app/complete_unit", action)
+        self.post("/api/hoy/sub_set", {"id": sid, "status": "done"})
+        r = self.post("/api/app/complete_unit", action)["reward"]
+        self.assertEqual((r["mother_name"], r["child_count"], r["current_project"]), ("Preparar mesa", 1, "Taller"))
+
     def test_each_project_can_choose_its_emblem(self):
         """2026-11-30: an icon of the library (or none) per project; it wins over the institution emblem everywhere."""
         st = self.post("/api/app/add_project", {"name": "Casa"})
@@ -206,6 +294,36 @@ class ServerTest(unittest.TestCase):
         self.assertNotIn(casa["id"], [p["id"] for p in st["projects"]])
         self.assertNotIn(casa["id"], st["mothers"])
         self.assertEqual(self.get("/api/hoy/state")["backlog"], [])
+
+    def test_assign_task_to_existing_mother_without_a_project_id(self):
+        cid = "madre:taller"
+        self.file.write_text(DOC.format(site=self.site) + """
+## Proyectos madre
+
+### Taller
+- id: madre:taller
+- tipo: madre
+- institución: sin confirmar
+""", encoding="utf-8")
+        plan = self.get("/api/control/plan")
+        self.post("/api/control/apply", {"selected": [c["key"] for c in plan["changes"] if c["direction"] == "to_app"]})
+        self.assertIn({"cid": cid, "name": "Taller"}, self.get("/api/hoy/state")["unlinked_mothers"])
+        tree = self.get("/api/app/state")
+        self.assertIsNone(next(p["project_id"] for p in tree["projects"] if p["id"] == cid))
+        st = self.post("/api/hoy/add", {"title": "Preparar mesa"})
+        tid = next(t["id"] for t in st["today"] if t["title"] == "Preparar mesa")
+        st = self.post("/api/hoy/edit_task", {"task_id": tid, "mother_id": cid})
+        t = next(t for t in st["today"] if t["id"] == tid)
+        pid = t["project_id"]
+        self.assertTrue(t["work_unit_id"])
+        self.assertEqual(t["project_name"], "Taller")
+        self.assertTrue(st["rel"][str(pid)]["is_mother"])
+        self.assertNotIn(cid, [m["cid"] for m in st["unlinked_mothers"]])
+        self.post("/api/hoy/new_unit", {"title": "Preparar herramientas", "mother_id": cid, "today": False})
+        tree = self.get("/api/app/state")
+        roots = [p for p in tree["projects"] if p["name"] == "Taller"]
+        self.assertEqual([(p["id"], p["project_id"], p["state"]) for p in roots], [(cid, pid, None)])
+        self.assertEqual({u["title"] for u in roots[0]["units"]}, {"Preparar mesa", "Preparar herramientas"})
 
     def test_control_preview_apply_then_screens_keep_the_file_in_step(self):
         st = self.get("/api/control/status")

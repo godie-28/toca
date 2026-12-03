@@ -70,15 +70,79 @@ def projects_view(ctl) -> dict:
         else:
             p.update(scope_units=0, resolved=0, units=[], last_activity=None)
         out.append(p)
+    by_pid = {p["project_id"]: p for p in out if p["project_id"]}
+    for t in ctl.tconn.execute("SELECT id, project_id, title, closed_at FROM tasks WHERE status='done' "
+                               "AND work_unit_id IS NULL AND project_id IS NOT NULL AND is_demo=0"):
+        if t["project_id"] in by_pid:
+            by_pid[t["project_id"]].setdefault("done_tasks", []).append(dict(t))
     by_id = {p["id"]: p for p in out}
     for p in out:
         p["children"] = [c["id"] for c in out if c.get("parent") == p["id"]]
         p["merged_here"] = [c["id"] for c in out if c.get("merge_into") == p["id"]]
         p["related_names"] = [{"id": r["id"], "note": r.get("note"), "name": by_id[r["id"]]["name"] if r["id"] in by_id else r["id"]}
                               for r in p.get("related") or []]
+    # Counts include the whole task history, including archived and tomorrow's loose tasks.
+    loose = {row[0]: row[1:] for row in ctl.tconn.execute(
+        "SELECT project_id, SUM(status='pending'), SUM(status='done') FROM tasks "
+        "WHERE work_unit_id IS NULL AND project_id IS NOT NULL AND is_demo=0 "
+        "AND status IN ('pending','done') GROUP BY project_id")}
+    history = {row[0] for row in ctl.conn.execute("SELECT DISTINCT project_id FROM work_units")}
+    history.update(row[0] for row in ctl.tconn.execute(
+        "SELECT DISTINCT project_id FROM tasks WHERE project_id IS NOT NULL AND work_unit_id IS NULL AND is_demo=0"))
+
+    def totals(p, visited):
+        has_history = p["project_id"] in history
+        pending, done = loose.get(p["project_id"], (0, 0))
+        for unit in p["units"]:
+            if unit["state"] in workunits.RESOLVED:
+                done += 1
+            else:
+                pending += 1
+        for cid in p["children"]:
+            child = by_id[cid]
+            if cid in visited or child.get("merge_into") or child.get("state") == "descartado":
+                continue
+            child_pending, child_done, child_history = totals(child, visited | {cid})
+            has_history |= child_history
+            if child.get("state") in LIVE:
+                pending += child_pending
+            done += child_done
+        return pending, done, has_history
+
+    for p in out:
+        pending, done, p["has_task_history"] = totals(p, {p["id"]})
+        p["task_progress"] = {"pending": pending, "done": done}
     mothers = [p["id"] for p in out if p.get("role") == "madre" and not p.get("parent")]
     return {"projects": out, "order": PORTFOLIO_ORDER, "scopes": SCOPE_TITLES, "mothers": mothers,
             "institution_emblems": [{"key": k, "name": n} for k, n in perfil.INSTITUTIONS.items()]}
+
+
+def completion_context(ctl, pid):
+    """Celebrate the nearest finished task group, while its top-level project stays open."""
+    if not pid:
+        return {}
+    view = projects_view(ctl)
+    by_id = {p["id"]: p for p in view["projects"]}
+    p = next((p for p in by_id.values() if p["project_id"] == pid), None)
+    group = None
+    seen = set()
+    while p and p.get("parent"):
+        if p["id"] in seen or p.get("merge_into") or p.get("state") not in LIVE:
+            return {}
+        seen.add(p["id"])
+        progress = p["task_progress"]
+        if not group and progress["done"] and not progress["pending"]:
+            group = p
+        p = by_id.get(p["parent"])
+    if not p or p["id"] not in view["mothers"]:
+        return {}
+    result = {}
+    if group:
+        result.update(level="cinematic", reason="mother_task", mother_name=group["name"],
+                      child_count=group["task_progress"]["done"], child_kind="daily", project_name=p["name"])
+    if p["task_progress"]["done"] and not p["task_progress"]["pending"]:
+        result["current_project"] = p["name"]
+    return result
 
 
 def loose_tasks(ctl) -> list[dict]:
@@ -105,6 +169,11 @@ def hoy_context(ctl) -> dict:
             cid = E[cid]["parent"]
         return cid
     by_pid = {}
+    # Older portfolios have root entries that have never held a task of their own.
+    unlinked_mothers = [{"cid": e["id"], "name": e["name"]} for e in model
+                        if e["id"] in mothers and e.get("name") and not e.get("v1")
+                        and not e.get("merge_into") and e.get("state") not in ("cerrado", "descartado")
+                        and not ctl._pid(e["id"])]
     for e in model:
         if not e.get("v1") or e.get("merge_into"):
             continue
@@ -112,10 +181,10 @@ def hoy_context(ctl) -> dict:
         if r not in mothers or (e["id"] != r and e.get("state") not in LIVE):
             continue
         by_pid[str(e["v1"]["project_id"])] = {"cid": e["id"], "name": e["name"], "mother": r, "mother_name": E[r]["name"],
-                                              "is_mother": e["id"] == r, "state": e.get("state"), "role": e.get("role"),
+                                              "parent": e.get("parent"), "is_mother": e["id"] == r, "state": e.get("state"), "role": e.get("role"),
                                               "badge": badge_key(ctl, e, idx)}
     labels = {lab: badge_key(ctl, E[cid], idx) if cid in E else None for lab, cid in WORK_LABEL_ENTITY.items()}
-    return {"rel": by_pid, "label_badges": labels,
+    return {"rel": by_pid, "unlinked_mothers": unlinked_mothers, "label_badges": labels,
             "live_total": sum(1 for v in by_pid.values() if not v["is_mother"])}
 
 
@@ -162,7 +231,12 @@ def act(ctl, action, body) -> dict:
         workunits.reopen(ctl.conn, int(body["work_unit_id"]))
     elif action == "add_unit":
         state = body.get("state", "proposed")
-        w = workunits.create(ctl.conn, int(body["project_id"]), body["title"], state=state)
+        pid = body.get("project_id")
+        if "mother_id" in body:
+            if pid is not None or not str(body.get("title") or "").strip() or state not in ("proposed", "committed"):
+                raise ValueError("Revisa el proyecto y la tarea")
+            pid = ctl.project_for_mother(body["mother_id"])
+        w = workunits.create(ctl.conn, int(pid), body["title"], state=state)
         if body.get("today") and state == "committed":
             workunits.do_today(ctl.conn, ctl.tconn, w["id"])
     elif action == "add_branch":                       # the (+) in the tree: a branch under a mother or a branch

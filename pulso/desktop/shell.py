@@ -353,6 +353,8 @@ def main(argv=None):
     # a family copy never records which programs are in use (only the owner chose that)
     backend = backend_mod.Backend(collector=not args.no_collector and not perfil.FAMILIA).start()
     v2 = _start_v2(info, log)            # None if V2 cannot start: the classic view keeps working
+    if v2:
+        backend.httpd.hoy_app = v2["app"]
     holder = {}
     api = ShellApi(None)
     cw, ch = widget_state.COMPACT_SIZE

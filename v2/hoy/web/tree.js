@@ -42,6 +42,8 @@ function renderMis() {
   const E = ents();
   if (T.root && !E[T.root]) T.root = null;
   if (T.root) return renderTree(v, E);
+  cancelAnimationFrame(T.anim);
+  cancelAnimationFrame(camAnim);
   renderGallery(v, E);
 }
 
@@ -69,16 +71,14 @@ function renderGallery(v, E) {
   const mothers = A.st.mothers.map((id) => E[id]).filter(Boolean);
   const cards = mothers.map((m, i) => {
     const kids = kidsOf(m, E), units = allUnits(m, E);
-    const today = units.filter((u) => u.today).length, dev = kids.filter((k) => k.state === "en desarrollo").length;
-    const open = units.filter((u) => u.state !== "done" && u.state !== "verified").length;
+    const today = units.filter((u) => u.today).length;
+    const open = m.task_progress.pending;
     return `<button class="gx-card" data-root="${esc(m.id)}" style="--acc:${accent(m.id, i)}" aria-label="Abrir ${esc(m.name)}">
       <span class="gx-no">${String(i + 1).padStart(2, "0")}</span>
       <span class="gx-emb">${embEl(m.institution_key, 34)}</span>
       ${glyph(m, E, i)}
       <span class="gx-title">${esc(m.name)}</span>
-      <span class="gx-meta">${SIMPLE
-        ? `<span>${open} tarea${open === 1 ? "" : "s"} pendiente${open === 1 ? "" : "s"}</span>${kids.length ? `<span>${kids.length} parte${kids.length === 1 ? "" : "s"}</span>` : ""}`
-        : `<span>${kids.length} rama${kids.length === 1 ? "" : "s"}</span>${dev ? `<span class="gx-dev">${dev} en desarrollo</span>` : ""}`}${today ? `<span class="gx-today">${today} en Hoy toca</span>` : ""}</span>
+      <span class="gx-meta">${open ? `<span>${open} tarea${open === 1 ? "" : "s"} pendiente${open === 1 ? "" : "s"}</span>` : `<span class="gx-dev">${m.has_task_history ? "¡Estás al día!" : "Añade tu primera tarea"}</span>`}${kids.length ? `<span>${kids.length} tarea${kids.length === 1 ? "" : "s"} madre</span>` : ""}${today ? `<span class="gx-today">${today} en Hoy toca</span>` : ""}</span>
     </button>`;
   }).join("");
   const tools = (A.st.projects || []).filter((p) => p.scope === "herramientas" && !p.parent && live(p));
@@ -104,22 +104,19 @@ function renderGallery(v, E) {
     } catch (err) { toast(err.message); return inp.focus(); }
     const made = A.st.projects.find((x) => x.name === name && !x.parent);
     toast(`Proyecto «${name}» creado. Añádele sus tareas.`);
-    // open it straight away (no view transition: it must not wait for an animation frame)
-    if (made) { T.panelRoot = true; T.root = made.id; T.sel = made.id; T.cam = null; T.pos = {}; }
-    renderMis();
-    const first = $("#pn-add input");
-    if (first) first.focus();                       // ready to write its first task
+    if (made) openTree(made.id);
+    else renderMis();
   };
 }
 function openTree(id, from) {
-  const go = () => { T.root = id; T.sel = id; T.cam = null; T.pos = {}; renderMis(); };
-  if (document.startViewTransition && !S.rm) {
-    if (from) from.style.viewTransitionName = "gx-open";
+  const go = () => { T.root = id; T.sel = null; T.cam = null; T.pos = {}; renderMis(); };
+  if (from && document.startViewTransition && !S.rm) {
+    from.style.viewTransitionName = "gx-open";
     document.startViewTransition(go);
   } else go();
 }
 function openInTree(cid, mother) {          // from Hoy: straight to a branch inside its mother's tree
-  T.root = mother; T.sel = cid; T.cam = null; T.pos = {};
+  T.root = mother; T.sel = cid === mother ? null : cid; T.cam = null; T.pos = {};
   if (cid !== mother) { T.exp[cid] = true; lsSet("exp", T.exp); }
   setMode("mis");
 }
@@ -149,6 +146,8 @@ function wrap(text, d) {
   }
   return { lines, cut: false };
 }
+const resolvedUnit = u => u.state === "done" || u.state === "verified";
+const finishedGroup = p => p.task_progress.done > 0 && !p.task_progress.pending;
 function buildTree(E) {
   const root = E[T.root];
   const mk = (kind, ref, depth, parent) => {
@@ -158,13 +157,14 @@ function buildTree(E) {
       w: d.w, h: d.py * 2 + w.lines.length * d.lh + meta };
   };
   const grow = (n) => {
-    kidsOf(n.ref, E).forEach((k) => { const c = mk("branch", k, n.depth + 1, n); n.children.push(c); grow(c); });
-    n.unitCount = (n.ref.units || []).length;
+    kidsOf(n.ref, E).filter(k => !finishedGroup(k)).forEach((k) => { const c = mk("branch", k, n.depth + 1, n); n.children.push(c); grow(c); });
+    const pending = (n.ref.units || []).filter(u => !resolvedUnit(u));
+    n.unitCount = pending.length;
     const open = T.exp[n.id] ?? (n.kind === "mother");     // a root's own units (Barrerapp) show; a branch's on demand
-    if (n.unitCount && open) n.ref.units.forEach((u) => n.children.push(mk("unit", u, n.depth + 1, n)));
+    if (n.unitCount && open) pending.forEach((u) => n.children.push(mk("unit", u, n.depth + 1, n)));
     // the (+): always on the mother; on a branch while it (or its «+») is selected
     if (n.kind === "mother" || T.sel === n.id || T.sel === "add:" + n.id) {
-      n.children.push({ id: "add:" + n.id, kind: "add", ref: n.ref, depth: n.depth + 1, parent: n, children: [], lines: [W("Nueva rama", "Nueva parte")], w: DIM.add.w, h: 40 });
+      n.children.push({ id: "add:" + n.id, kind: "add", ref: n.ref, depth: n.depth + 1, parent: n, children: [], lines: ["Nueva tarea madre"], w: DIM.add.w, h: 40 });
     }
   };
   const r = mk("mother", root, 0, null);
@@ -204,42 +204,61 @@ function renderTree(v, E) {
     v.innerHTML = `<section class="tv" style="--acc:${acc}">
       <div class="tv-bar">
         <button class="key sm" id="tv-back" title="Volver a la galería (Esc)">← Proyectos</button>
-        <nav class="tv-crumbs" id="tv-crumbs" aria-label="Ubicación"></nav>
+        <nav class="tv-projects" id="tv-projects" aria-label="Cambiar de proyecto"></nav>
         <div class="tv-tools">
           <span class="tv-legend" aria-hidden="true"${SIMPLE ? " hidden" : ""}><i class="s-dev"></i>en desarrollo<i class="s-inc"></i>incubación<i class="s-wait"></i>en espera<i class="s-pause"></i>pausado<i class="s-res"></i>reserva</span>
-          <button class="key sm ghost" id="tv-units" aria-pressed="false" title="${W("Mostrar u ocultar las unidades de todas las ramas", "Mostrar u ocultar las tareas de todas las partes")}">${W("Unidades", "Tareas")}</button>
+          <button class="key sm ghost" id="tv-units" aria-pressed="false" title="Mostrar u ocultar las tareas pendientes">${W("Unidades", "Tareas")}</button>
           <button class="key sm ghost" id="tv-out" title="Alejar (−)">−</button><span class="tv-zoom mono" id="tv-zoom">100%</span>
           <button class="key sm ghost" id="tv-in" title="Acercar (+)">+</button>
           <button class="key sm ghost" id="tv-fit" title="Encuadrar todo (0)">Encuadrar</button>
+          <button class="tv-history" id="tv-history" type="button" aria-haspopup="dialog" title="Ver historial de tareas" aria-label="Ver historial de tareas">Historial</button>
         </div>
       </div>
-      <div class="tv-stage" id="tv-stage" tabindex="0" aria-label="Árbol de ${esc(root.name)}. Flechas para moverte, Intro para abrir una rama.">
+      <div class="tv-stage" id="tv-stage" tabindex="0">
         <svg class="tv-svg" id="tv-svg"><g id="tv-vp"><g id="tv-edges"></g><g id="tv-nodes"></g></g></svg>
         <div class="tv-mini" id="tv-mini" title="Mapa: haz clic para ir"><svg id="tv-mini-svg"></svg></div>
         <aside class="tv-panel" id="tv-panel" hidden aria-live="polite"></aside>
       </div>
     </section>`;
+    $("#tv-projects").onclick = (e) => {
+      const button = e.target.closest("[data-project]");
+      if (button && (button.dataset.project !== T.root || T.sel)) openTree(button.dataset.project);
+    };
+    $("#tv-projects").addEventListener("wheel", e => {
+      const nav = e.currentTarget;
+      if (e.ctrlKey || e.shiftKey || e.deltaX || nav.scrollWidth <= nav.clientWidth) return;
+      const before = nav.scrollLeft;
+      const step = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? nav.clientWidth : 1;
+      nav.scrollLeft += e.deltaY * step;
+      if (nav.scrollLeft !== before) e.preventDefault();
+    }, { passive: false });
+    $("#tv-history").onclick = openTaskHistory;
     $("#tv-back").onclick = closeTree;
     $("#tv-fit").onclick = () => fit(true);
     $("#tv-in").onclick = () => zoomBy(1.25);
     $("#tv-out").onclick = () => zoomBy(0.8);
     $("#tv-units").onclick = toggleAllUnits;
+    $("#tv-panel").addEventListener("click", e => {
+      const b = e.target.closest("[data-parent]");
+      if (b) select(b.dataset.parent);
+    });
     wireStage();
   }
   $(".tv").style.setProperty("--acc", acc);
   T.tree = buildTree(E);
   T.nodes = layout(T.tree);
   T.byId = Object.fromEntries(T.nodes.map((n) => [n.id, n]));
-  if (!T.byId[T.sel]) T.sel = T.tree.id;
+  if (!T.byId[T.sel]) T.sel = null;
   const branches = T.nodes.filter((n) => n.kind === "branch");
   const allOpen = branches.length && branches.every((n) => T.exp[n.id]);
   $("#tv-units").setAttribute("aria-pressed", String(!!allOpen));
   $("#tv-units").textContent = allOpen ? W("Ocultar unidades", "Ocultar tareas") : W("Mostrar unidades", "Mostrar tareas");
+  $("#tv-stage").setAttribute("aria-label", `Árbol de ${root.name}. Flechas para moverte, Intro para seleccionar.`);
+  renderProjectBar(E);
+  renderPanel();
   draw();
   if (!T.cam) fit(false);
   else applyCam();
-  renderPanel();
-  renderCrumbs();
 }
 function draw() {
   const target = {};
@@ -312,17 +331,17 @@ function nodeSVG(n) {
     const tog = n.unitCount ? `<g class="tog" data-tog="${esc(n.id)}" transform="translate(${n.w - 30} ${n.h / 2 - 11})"><rect width="22" height="22" rx="11"/><text x="11" y="15.5">${T.exp[n.id] ? "−" : n.unitCount}</text></g>` : "";
     body = `<rect class="box" width="${n.w}" height="${n.h}" rx="5"/><rect class="sbar ${STATE_CLS[r.state] || ""}" x="0" y="0" width="5" height="${n.h}" rx="2"/>
       <text class="t">${text}</text>
-      <text class="m" x="18" y="${metaY}"><tspan class="role">${esc(SIMPLE ? "PARTE" : (ROLE[r.role] || "Rama").toUpperCase())}</tspan>${SIMPLE && (!r.state || r.state === "en desarrollo") ? "" : `<tspan dx="8" class="st">${esc(r.state)}</tspan>`}${today ? `<tspan dx="8" class="today">● ${today} HOY</tspan>` : ""}</text>${tog}`;
+      <text class="m" x="18" y="${metaY}"><tspan class="role">${esc("TAREA MADRE")}</tspan>${SIMPLE && (!r.state || r.state === "en desarrollo") ? "" : `<tspan dx="8" class="st">${esc(r.state)}</tspan>`}${today ? `<tspan dx="8" class="today">● ${today} HOY</tspan>` : ""}</text>${tog}`;
   } else if (n.kind === "add") {
     body = `<rect class="box" width="${n.w}" height="${n.h}" rx="20"/><circle class="plus" cx="20" cy="20" r="11"/>
-      <path class="plus-x" d="M20 14 V26 M14 20 H26"/><text class="t" x="40" y="24.5">${W("Nueva rama", "Nueva parte")}</text>`;
+      <path class="plus-x" d="M20 14 V26 M14 20 H26"/><text class="t" x="40" y="24.5">${"Nueva tarea madre"}</text>`;
   } else {
     const u = n.ref, metaY = n.h - d.py + 2;
     body = `<rect class="box ${UNIT_CLS[u.state] || ""}" width="${n.w}" height="${n.h}" rx="4"/>
       <circle class="ust ${UNIT_CLS[u.state] || ""}" cx="9" cy="${(d.py + d.lh * 0.45).toFixed(1)}" r="3.6"/>
-      <text class="t">${text}</text><text class="m" x="18" y="${metaY}"><tspan class="st">${esc(unitWord(u).toLowerCase())}</tspan>${u.today ? '<tspan dx="8" class="today">● EN HOY</tspan>' : ""}</text>`;
+      <text class="t">${text}</text><text class="m" x="18" y="${metaY}"><tspan class="st">${n.parent.kind === "branch" ? "DIARIA · " : ""}${esc(unitWord(u).toLowerCase())}</tspan>${u.today ? '<tspan dx="8" class="today">● EN HOY</tspan>' : ""}</text>`;
   }
-  const label = n.kind === "add" ? `${W("Añadir una rama a", "Añadir una parte a")} ${n.ref.name}` : title;
+  const label = n.kind === "add" ? `${"Añadir una tarea madre a"} ${n.ref.name}` : title;
   return `<g class="${cls}" data-n="${esc(n.id)}" tabindex="-1" role="${n.kind === "add" ? "button" : "treeitem"}" aria-label="${esc(label)}"><title>${esc(label)}</title>${body}</g>`;
 }
 function onNodeClick(id, e) {
@@ -340,6 +359,10 @@ function select(id, expand) {
   const n = T.byId[id];
   if (n && n.children.length && n.kind !== "mother") frame(id); else reveal(id);
 }
+function clearSelection() {
+  if (T.sel) { T.sel = null; renderMis(); }
+  $("#tv-stage").focus({ preventScroll: true });
+}
 function toggle(id) { T.exp[id] = !T.exp[id]; lsSet("exp", T.exp); renderMis(); frame(id); }
 function toggleAllUnits() {
   const branches = T.nodes.filter((n) => n.kind === "branch" && n.unitCount);
@@ -347,13 +370,29 @@ function toggleAllUnits() {
   branches.forEach((n) => { T.exp[n.id] = open; });
   lsSet("exp", T.exp);
   renderMis();
-  setTimeout(() => fit(true), S.rm ? 0 : 360);
+  const root = T.root;
+  setTimeout(() => { if (T.root === root && S.mode === "mis") fit(true); }, S.rm ? 0 : 360);
 }
-function renderCrumbs() {
-  const out = [];
-  for (let c = T.byId[T.sel]; c; c = c.parent) out.unshift(c);
-  $("#tv-crumbs").innerHTML = out.map((c, i) => `<button class="crumb ${i === out.length - 1 ? "on" : ""}" data-c="${esc(c.id)}">${esc(c.kind === "unit" ? c.ref.title : c.ref.name)}</button>`).join('<span class="sep">/</span>');
-  $("#tv-crumbs").querySelectorAll("[data-c]").forEach((b) => b.onclick = () => select(b.dataset.c));
+function renderProjectBar(E) {
+  const nav = $("#tv-projects");
+  const ids = A.st.mothers.includes(T.root) ? A.st.mothers : [...A.st.mothers, T.root];
+  const markup = ids.filter(id => E[id]).map(id => {
+    const name = esc(E[id].name);
+    return `<button type="button" data-project="${esc(id)}" title="${name}" style="--project-accent:${accent(id, Math.max(0, A.st.mothers.indexOf(id)))}">${name}</button>`;
+  }).join("");
+  // Keep the actual buttons when navigating so keyboard focus and horizontal scroll survive.
+  const changed = nav.projectMarkup !== markup;
+  if (changed) { nav.innerHTML = markup; nav.projectMarkup = markup; }
+  if (!changed && nav.dataset.current === T.root) return;
+  nav.dataset.current = T.root;
+  for (const b of nav.children) {
+    if (b.dataset.project === T.root) {
+      b.setAttribute("aria-current", "page");
+      const rect = b.getBoundingClientRect(), viewport = nav.getBoundingClientRect();
+      if (rect.left < viewport.left) nav.scrollLeft += rect.left - viewport.left;
+      else if (rect.right > viewport.right) nav.scrollLeft += rect.right - viewport.right;
+    } else b.removeAttribute("aria-current");
+  }
 }
 
 /* ================================================================= camera */
@@ -462,7 +501,7 @@ function wireStage() {
       st.classList.remove("grab");
       const d = T.drag;
       setTimeout(() => { T.drag = null; }, 0);
-      if (d && !d.moved && e.type === "pointerup" && !e.target.closest("[data-n], .tv-panel, .tv-mini")) select(T.tree.id);
+      if (d && !d.moved && e.type === "pointerup" && !e.target.closest("[data-n], .tv-panel, .tv-mini")) clearSelection();
     }
   };
   st.addEventListener("pointerup", end);
@@ -478,15 +517,17 @@ function wireStage() {
 }
 document.addEventListener("keydown", (e) => {
   if (S.mode !== "mis" || !T.root || !$("#cine").hidden) return;
+  if (document.querySelector("dialog[open]")) return;
   if (e.target.matches("input, select, textarea")) { if (e.key === "Escape") e.target.blur(); return; }
-  const n = T.byId && T.byId[T.sel];
+  if (e.key !== "Escape" && e.target.closest("button, [role=button], .tv-panel")) return;
+  const n = T.byId[T.sel] || T.tree;
   const sib = (d) => { if (!n || !n.parent) return; const s = n.parent.children, i = s.indexOf(n); const t = s[i + d]; if (t) select(t.id); };
   const keys = {
-    Escape: () => { if (T.sel && T.sel !== T.tree.id) select(T.tree.id); else closeTree(); },
-    ArrowRight: () => { if (!n) return; if (n.kind === "branch" && n.unitCount && !T.exp[n.id]) { toggle(n.id); } const c = T.byId[T.sel].children[0]; if (c) select(c.id); },
+    Escape: () => { if (T.sel) clearSelection(); else closeTree(); },
+    ArrowRight: () => { if (!n) return; if (n.kind === "branch" && n.unitCount && !T.exp[n.id]) { toggle(n.id); } const c = n.children[0]; if (c) select(c.id); },
     ArrowLeft: () => { if (n && n.parent) select(n.parent.id); },
     ArrowDown: () => sib(1), ArrowUp: () => sib(-1),
-    Enter: () => { if (n && n.kind === "branch" && n.unitCount) toggle(n.id); },
+    Enter: () => { if (!T.sel) select(T.tree.id); else if (n.kind === "branch" && n.unitCount) toggle(n.id); },
     "+": () => zoomBy(1.25), "=": () => zoomBy(1.25), "-": () => zoomBy(0.8), "0": () => fit(true),
   };
   if (keys[e.key] && !(e.ctrlKey || e.metaKey)) { e.preventDefault(); e.stopImmediatePropagation(); keys[e.key](); }
@@ -527,7 +568,7 @@ function renameInPanel(n) {
 }
 function deleteInPanel(n) {
   const r = n.ref, mother = n.kind === "mother";
-  const what = mother ? "el proyecto" : "la parte";
+  const what = mother ? "el proyecto" : "la tarea madre";
   const p = $("#tv-panel");
   const box = document.createElement("div");
   box.className = "pn-confirm";
@@ -540,38 +581,91 @@ function deleteInPanel(n) {
   $("#pn-del-ok").onclick = async () => {
     try { A.st = await call("/api/app/delete_project", { project_id: r.project_id }); }
     catch (err) { return toast(err.message); }
-    toast(`${mother ? "Proyecto" : "Parte"} «${r.name}» eliminado`);
-    if (mother) { T.root = null; T.sel = null; } else T.sel = n.parent.id;
+    toast(`${mother ? "Proyecto" : "Tarea madre"} «${r.name}» eliminado`);
+    if (mother) { T.root = null; T.sel = null; } else T.sel = null;
     renderMis();
   };
 }
+function openTaskHistory() {
+  const dialog = el("dialog", "task-history plate");
+  dialog.setAttribute("aria-labelledby", "task-history-title");
+  const rootId = T.root;
+  function paint() {
+    const E = ents(), root = E[rootId];
+    if (!root) { dialog.close(); return; }
+    const rows = [], seen = new Set();
+    function visit(p) {
+      if (seen.has(p.id)) return;
+      seen.add(p.id);
+      for (const u of p.units || []) if (resolvedUnit(u)) rows.push({title: u.title, at: u.done_at, owner: p.name, wid: u.id});
+      for (const t of p.done_tasks || []) rows.push({title: t.title, at: t.closed_at, owner: p.name});
+      for (const id of p.children || []) {
+        const child = E[id];
+        if (child && !child.merge_into && child.state !== "descartado") visit(child);
+      }
+    }
+    visit(root);
+    rows.sort((a,b) => (b.at || 0) - (a.at || 0));
+    dialog.innerHTML = `<header><div><span class="lbl">${esc(root.name)}</span><h2 id="task-history-title">Historial de tareas</h2></div>
+      <button class="key sm ghost" autofocus type="button">Cerrar</button></header><div class="th-list"></div>`;
+    dialog.querySelector("header button").onclick = () => dialog.close();
+    const list = dialog.querySelector(".th-list");
+    if (!rows.length) list.append(el("p", "mute", "Aún no has completado tareas en este proyecto."));
+    for (const r of rows) {
+      const date = r.at ? new Date(r.at * 1000).toLocaleDateString("es", { day:"numeric", month:"short", year:"numeric" }) : "";
+      const item = el("div", "th-row", `<div><strong>${esc(r.title)}</strong><small>${esc(r.owner)}${date ? " · " + esc(date) : ""}</small></div>`);
+      if (r.wid) {
+        const reopen = el("button", "lnk", "Reabrir");
+        reopen.onclick = async () => {
+          reopen.disabled = true;
+          try { A.st = await call("/api/app/reopen_unit", {work_unit_id: r.wid}); }
+          catch (err) { reopen.disabled = false; return toast(err.message); }
+          rerender(); paint(); dialog.querySelector("header button").focus();
+        };
+        item.append(reopen);
+      }
+      list.append(item);
+    }
+  }
+  document.body.append(dialog);
+  paint(); dialog.showModal();
+  dialog.addEventListener("close", () => { dialog.remove(); $("#tv-history")?.focus(); }, {once:true});
+}
 function renderPanel() {
   const p = $("#tv-panel"), n = T.byId[T.sel];
-  if (!n || n.id === T.tree.id && n.kind === "mother" && !T.panelRoot && !SIMPLE) {
+  if (!n) {
     p.hidden = true;
+    p.replaceChildren();
     return;
   }
   p.hidden = false;
   const E = ents();
   let h = `<button class="pn-x" id="pn-x" aria-label="Cerrar panel">×</button>`;
+  if (n.parent) {
+    const ancestors = [];
+    for (let a = n.parent; a; a = a.parent) ancestors.unshift(a);
+    h += `<nav class="pn-path" aria-label="Ubicación">${ancestors.map(a =>
+      `<button class="lnk" type="button" data-parent="${esc(a.id)}">${esc(a.ref.name)}</button>`
+    ).join('<span aria-hidden="true"> / </span>')}</nav>`;
+  }
   if (n.kind === "add") {
     const par = n.parent.ref;
-    h += SIMPLE ? `<div class="lbl">Nueva parte</div><h2>En ${esc(par.name)}</h2>
+    h += SIMPLE ? `<div class="lbl">Nueva tarea madre</div><h2>En ${esc(par.name)}</h2>
       <form class="pn-branch" id="pn-branch" autocomplete="off">
-        <label class="lbl" for="pn-name">Nombre de la parte</label><input class="field" id="pn-name" maxlength="80" placeholder="Ej.: Cocina" required>
+        <label class="lbl" for="pn-name">Nombre de la tarea madre</label><input class="field" id="pn-name" maxlength="80" placeholder="Ej.: Cocina" required>
         <input type="hidden" id="pn-role" value="derivado"><input type="hidden" id="pn-state" value="en desarrollo">
-        <button class="key go pn-big" type="submit">CREAR PARTE</button>
-        <div class="pn-note">Una parte agrupa tareas dentro del proyecto. Es opcional: también puedes añadir tareas directamente al proyecto.</div>
-      </form>` : `<div class="lbl">Nueva rama</div><h2>En ${esc(par.name)}</h2>
+        <button class="key go pn-big" type="submit">CREAR TAREA MADRE</button>
+        <div class="pn-note">Agrupa Tareas Diarias de hasta 4 horas.</div>
+      </form>` : `<div class="lbl">Nueva tarea madre</div><h2>En ${esc(par.name)}</h2>
       <form class="pn-branch" id="pn-branch" autocomplete="off">
         <label class="lbl" for="pn-name">Nombre</label><input class="field" id="pn-name" placeholder="Ej.: Identidad corporativa" required>
         <label class="lbl" for="pn-role">Tipo</label><select class="sel" id="pn-role">${ROLE_OPTS.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>
         <label class="lbl" for="pn-state">Estado</label><select class="sel" id="pn-state">${LIVE.map((s) => `<option ${s === "incubación" ? "selected" : ""}>${s}</option>`).join("")}</select>
-        <button class="key go pn-big" type="submit">CREAR RAMA</button>
-        <div class="pn-note">Nace vacía; luego le añades unidades. No genera tareas por sí sola.</div>
+        <button class="key go pn-big" type="submit">CREAR TAREA MADRE</button>
+        <div class="pn-note">Agrupa Tareas Diarias de hasta 4 horas.</div>
       </form>`;
     p.innerHTML = h;
-    $("#pn-x").onclick = () => select(n.parent.id);
+    $("#pn-x").onclick = clearSelection;
     $("#pn-branch").onsubmit = async (e) => {
       e.preventDefault();
       const name = $("#pn-name").value.trim();
@@ -580,7 +674,7 @@ function renderPanel() {
         A.st = await call("/api/app/add_branch", { parent_id: n.parent.id, name, role: $("#pn-role").value, state: $("#pn-state").value });
       } catch (err) { return toast("No se pudo: " + err.message); }
       const made = A.st.projects.find((x) => x.name === name && x.parent === n.parent.id);
-      toast(`${W("Rama", "Parte")} «${name}» creada`);
+      toast(`${"Tarea madre"} «${name}» creada`);
       T.sel = made ? made.id : n.parent.id;
       renderMis();
       frame(T.sel);
@@ -589,39 +683,37 @@ function renderPanel() {
   }
   if (n.kind === "unit") {
     const u = n.ref, owner = n.parent.ref;
-    h += `<div class="lbl">${W("Unidad de trabajo", "Tarea")} · ${esc(unitWord(u))}</div><h2>${esc(u.title)}</h2>
+    h += `<div class="lbl">${n.parent.kind === "branch" ? "Tarea Diaria · hasta 4 h" : "Tarea del proyecto"} · ${esc(unitWord(u))}</div><h2>${esc(u.title)}</h2>
       <div class="pn-rel">En <button class="lnk" data-goto="${esc(owner.id)}">${esc(owner.name)}</button></div>${unitActions(u)}
       ${SIMPLE ? `<div class="pn-acts pn-own"><button class="key sm ghost warn" data-a="discard_unit" data-w="${u.id}">Eliminar tarea</button></div>` : ""}`;
   } else {
     const r = n.ref, units = r.units || [], mom = T.tree.ref;
-    const open = units.filter((u) => u.state === "committed" || u.state === "in_progress"), props = units.filter((u) => u.state === "proposed"),
-      done = units.filter((u) => u.state === "done" || u.state === "verified");
+    const open = units.filter((u) => u.state === "committed" || u.state === "in_progress"), props = units.filter((u) => u.state === "proposed");
     const merged = (r.merged_here || []).map((k) => E[k]).filter(Boolean);
-    h += SIMPLE ? `<div class="lbl">${n.kind === "mother" ? "Proyecto" : "Parte"}</div><h2 id="pn-name-h">${esc(r.name)}</h2>
-      ${r.project_id ? `<div class="pn-acts pn-own"><button class="key sm ghost" id="pn-ren">Cambiar nombre</button><button class="key sm ghost warn" id="pn-del">${n.kind === "mother" ? "Eliminar proyecto" : "Eliminar parte"}</button></div>`
-        : `<div class="pn-note">Este proyecto agrupa partes: sus tareas van dentro de cada parte. Añade una con «+ Nueva parte».</div>`}
+    h += SIMPLE ? `<div class="lbl">${n.kind === "mother" ? "Proyecto" : "Tarea madre"}</div><h2 id="pn-name-h">${esc(r.name)}</h2>
+      ${r.project_id ? `<div class="pn-acts pn-own"><button class="key sm ghost" id="pn-ren">Cambiar nombre</button><button class="key sm ghost warn" id="pn-del">${n.kind === "mother" ? "Eliminar proyecto" : "Eliminar tarea madre"}</button></div>`
+        : ""}
       ${r.state && r.state !== "en desarrollo" && n.kind !== "mother" ? `<div class="pn-nat">Estado: ${esc(r.state)}</div>` : ""}`
-      : `<div class="lbl">${esc(ROLE[r.role] || "Rama")}${r.state ? " · " + esc(r.state) : ""}</div><h2>${esc(r.name)}</h2>
+      : `<div class="lbl">${n.kind === "mother" ? "Proyecto" : "Tarea madre"}${r.state ? " · " + esc(r.state) : ""}</div><h2>${esc(r.name)}</h2>
       <div class="pn-inst">${embEl(r.institution_key, 22)}<span>${esc(r.emblem ? "Emblema elegido" : r.institution_key ? r.institution || "" : "Sin insignia")}</span></div>`;
     if (r.project_id) h += `<div class="pn-emb"><button type="button" class="key sm ghost" id="pn-emb">${embEl(r.institution_key, 18)}<span>${r.emblem ? "Cambiar emblema" : "Elegir emblema"}</span></button></div>`;
     h += `
-      ${n.kind !== "mother" ? `<div class="pn-rel">${W("Rama de", "Parte de")} <button class="lnk" data-goto="${esc(n.parent.id)}">${esc(n.parent.ref.name)}</button>${n.parent.id !== mom.id ? ` · ${esc(mom.name)}` : ""}</div>` : ""}
+      ${!r.task_progress.pending ? `<p class="pn-note">${n.kind === "mother" ? (r.has_task_history ? `¡Estás al día con ${esc(r.name)}!` : "Añade tu primera tarea para empezar.") : (r.task_progress.done ? "¡Tarea madre completada!" : "Añade tu primera Tarea Diaria.")}</p>` : ""}
+      ${n.kind !== "mother" ? `<div class="pn-rel">Dentro de <button class="lnk" data-goto="${esc(n.parent.id)}">${esc(n.parent.ref.name)}</button>${n.parent.id !== mom.id ? ` · ${esc(mom.name)}` : ""}</div>` : ""}
       ${r.purpose ? `<p class="pn-p">${esc(r.purpose)}</p>` : ""}
       ${r.nature ? `<div class="pn-nat">${esc(r.nature)}</div>` : ""}
       ${merged.length ? `<div class="pn-nat">Integra: ${merged.map((m) => esc(m.name)).join(", ")}</div>` : ""}
       ${(r.related_names || []).length ? `<div class="pn-nat">Relacionado: ${r.related_names.map((x) => `<button class="lnk" data-goto="${esc(x.id)}">${esc(x.name)}</button>`).join(", ")}</div>` : ""}
-      ${open.length ? `<div class="pn-sec"><div class="lbl">Pendientes · ${open.length}</div>${open.map(unitLine).join("")}</div>` : ""}
+      ${open.length ? `<div class="pn-sec"><div class="lbl">${n.kind === "branch" ? "Tareas Diarias" : "Pendientes"} · ${open.length}</div>${open.map(unitLine).join("")}</div>` : ""}
       ${props.length ? `<div class="pn-sec"><div class="lbl">${W("Propuestas", "Ideas")} · ${props.length}</div>${props.map(unitLine).join("")}</div>` : ""}
-      ${done.length ? `<div class="pn-sec"><div class="lbl">${W("Resuelto", "Hechas")} · ${done.length}</div>${done.map(unitLine).join("")}</div>` : ""}
-      ${(n.kind === "branch" || SIMPLE) && !units.length && r.project_id ? `<div class="pn-note">${W("Todavía sin unidades de trabajo.", "Todavía no tiene tareas. Escribe la primera aquí abajo.")}</div>` : ""}
-      ${r.project_id && (n.kind !== "mother" || SIMPLE) ? (SIMPLE
-        ? `<form class="pn-add" id="pn-add" autocomplete="off"><input class="field" maxlength="200" placeholder="Nueva tarea…" aria-label="Nueva tarea para ${esc(r.name)}">
+      ${r.project_id || n.kind === "mother" ? (SIMPLE
+        ? `<form class="pn-add" id="pn-add" autocomplete="off"><input class="field" maxlength="200" placeholder="${n.kind === 'branch' ? 'Tarea Diaria · hasta 4 h' : 'Nueva tarea…'}" aria-label="Nueva tarea para ${esc(r.name)}">
         <input type="hidden" value="committed"><button class="key sm go" type="submit">Añadir</button></form>`
-        : `<form class="pn-add" id="pn-add" autocomplete="off"><input class="field" placeholder="Nueva unidad…" aria-label="Nueva unidad para ${esc(r.name)}">
+        : `<form class="pn-add" id="pn-add" autocomplete="off"><input class="field" placeholder="${n.kind === 'branch' ? 'Tarea Diaria · hasta 4 h' : 'Nueva tarea…'}" aria-label="Nueva unidad para ${esc(r.name)}">
         <select class="sel" aria-label="Estado"><option value="proposed">propuesta</option><option value="committed">comprometida</option></select><button class="key sm" type="submit">Añadir</button></form>`) : ""}`;
   }
   p.innerHTML = h;
-  $("#pn-x").onclick = () => select(T.tree.id);
+  $("#pn-x").onclick = clearSelection;
   p.querySelectorAll("[data-goto]").forEach((b) => b.onclick = () => {
     const id = b.dataset.goto;
     if (id.startsWith("wu:") && !T.byId[id]) {               // reveal the unit: open its branch first
@@ -639,7 +731,7 @@ function renderPanel() {
     if (a === "commit_today") return act("commit_unit", { work_unit_id: w, today: true }, msgs[a]);
     if (a === "discard_unit") {                     // two steps: the first press only asks
       if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "¿Seguro? Pulsa otra vez para eliminar"; return; }
-      T.sel = n.parent.id;
+      T.sel = null;
     }
     act(a, { work_unit_id: w }, msgs[a]);
   });
@@ -650,7 +742,7 @@ function renderPanel() {
     if (!t) return f.querySelector("input").focus();
     T.exp[n.id] = true; lsSet("exp", T.exp);
     const st = SIMPLE ? "committed" : f.querySelector("select").value;
-    act("add_unit", { project_id: n.ref.project_id, title: t, state: st }, W("Unidad añadida", "Tarea añadida"))
+    act("add_unit", { ...(n.ref.project_id ? { project_id: n.ref.project_id } : { mother_id: n.ref.id }), title: t, state: st }, W("Unidad añadida", "Tarea añadida"))
       .then(() => { const i = $("#pn-add input"); if (i) i.focus(); });    // keep writing the next one
   };
   const eb = $("#pn-emb");

@@ -129,6 +129,41 @@ class Control:
     def _pid(self, cid):
         return v1_id(cid) or self.entities().get(cid)
 
+    def project_for_mother(self, cid):
+        """Give an existing root a task destination on first use, keeping its identity and children."""
+        self.conn.execute("ATTACH DATABASE ? AS task_control", (str(self.data / "control.db"),))
+        try:
+            self.conn.execute("BEGIN IMMEDIATE")
+            e = self.entity(cid)
+            if (not e or e.get("role") != "madre" or e.get("parent") or e.get("merge_into")
+                    or not e.get("name") or e.get("state") in ("cerrado", "descartado")):
+                raise ValueError("Ese proyecto ya no está disponible")
+            pid = self._pid(cid)
+            if pid:
+                if not e.get("v1") or e["v1"]["status"] not in ("active", "waiting", "someday", "paused"):
+                    raise ValueError("Ese proyecto ya no está disponible")
+            else:
+                conn = _NoCommit(self.conn)
+                pid = projects.create_manual(conn, e["name"])
+                status = PORTFOLIO_TO_V1.get(e.get("state")) or "active"
+                if status != "active":
+                    projects.set_status(conn, pid, status, "primera tarea del proyecto madre")
+                if e.get("institution"):
+                    institutions.declare(conn, pid, e["institution"])
+                updated = conn.execute("UPDATE task_control.entities SET project_id=? WHERE control_id=? "
+                                       "AND project_id IS NULL AND retired_at IS NULL", (pid, cid))
+                if updated.rowcount != 1:
+                    raise ValueError("Ese proyecto ya no está disponible")
+                conn.execute("INSERT INTO task_control.profile(control_id, field, value, origin, at) "
+                             "VALUES (?, 'v1status', ?, 'app', ?)", (cid, json.dumps(status), time.time()))
+            self.conn.commit()
+            return pid
+        except Exception:
+            self.conn.rollback()
+            raise
+        finally:
+            self.conn.execute("DETACH DATABASE task_control")
+
     def _units(self, pid):
         refs = workunits.today_refs(self.tconn)
         recent = timeutil.now() - RECENT_DONE_DAYS * 86400
@@ -156,8 +191,8 @@ class Control:
         if p:
             e["name"] = p["name"]
             v1 = p["status"]
-            if prof.get("state") and prof.get("v1status") == v1:
-                e["state"] = prof["state"]
+            if prof.get("v1status") == v1 and (prof.get("state") or prof.get("role") == "madre"):
+                e["state"] = prof.get("state")
             else:
                 e["state"] = V1_TO_PORTFOLIO.get(v1, prof.get("state") or "por revisar")
             inst = institutions.for_project(p, self.conn, declared)

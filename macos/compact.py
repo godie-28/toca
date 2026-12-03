@@ -14,15 +14,16 @@ class WidgetHandler(Handler):
     app = None
 
     def _route(self, method, path, query, conn, tconn):
-        if method == "GET" and path in ("/api/day", "/api/tasks", "/api/ui"):
+        if method == "GET" and path in ("/api/day", "/api/tasks", "/api/ui", "/api/widget_tasks"):
             return super()._route(method, path, query, conn, tconn)
         if method == "POST" and (path == "/api/ui" or re.fullmatch(r"/api/tasks/[1-9][0-9]*/complete", path)):
             return super()._route(method, path, query, conn, tconn)
         raise KeyError(path)
 
 
-def start_widget_server():
+def start_widget_server(app=None):
     server = ThreadingHTTPServer(("127.0.0.1", 0), WidgetHandler)
+    server.hoy_app = app
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server
 

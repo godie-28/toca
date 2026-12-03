@@ -355,8 +355,7 @@ class HoyPrototypeTest(_Env):
         for t in r["state"]["today"]:
             if t["work_unit_id"]:
                 last = s.complete(t["id"])
-        self.assertEqual(last["reward"]["level"], "cinematic")
-        self.assertEqual(last["reward"]["reason"], "scope")
+        self.assertEqual(last["reward"]["level"], "media")  # a standalone project stays open
         self.assertEqual(s.conn.execute("SELECT COUNT(*) FROM work_units WHERE state='verified'").fetchone()[0], 0)
         s.close()
 

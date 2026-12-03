@@ -50,7 +50,7 @@ def main():
 
     worker = threading.Thread(target=backups, daemon=True)
     worker.start()
-    widget_srv = start_widget_server()
+    widget_srv = start_widget_server(app)
     try:
         views = MacViews()
         window = webview.create_window("Toca", url, width=1000, height=720, min_size=(760, 560), js_api=views)

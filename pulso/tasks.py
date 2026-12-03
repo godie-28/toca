@@ -155,7 +155,17 @@ def _close(conn, tid, status):
     return get(conn, tid)
 
 
+def completed_children(conn, task):
+    children = subtasks_for(conn, [task])[task["id"]]
+    if any(child["status"] == "open" for child in children):
+        raise ValueError("Quedan subtareas pendientes. Márcalas en Hoy toca antes de completar la tarea madre.")
+    return len(children)
+
+
 def complete(conn, tid) -> dict:
+    task = get(conn, tid)
+    if task:
+        completed_children(conn, task)
     return _close(conn, tid, "done")
 
 

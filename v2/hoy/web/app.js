@@ -57,8 +57,11 @@ function rerender() { if (S.mode === "trabajo") renderTrabajo(); else if (S.mode
 
 async function act(action, body, msg) {
   try { A.st = await call("/api/app/" + action, body); } catch (e) { return toast("No se pudo: " + e.message); }
-  if (msg) toast(msg);
+  const r = A.st.reward;
   rerender();
+  if (r && r.reason === "mother_task") return showCine(r);
+  if (r && r.current_project) toast(`¡Estás al día con ${r.current_project}!`);
+  else if (msg) toast(msg);
 }
 
 /* ---------- Trabajo ---------- */

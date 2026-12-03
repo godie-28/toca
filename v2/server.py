@@ -166,9 +166,24 @@ class App:
         from . import app_api
         ctx = app_api.hoy_context(self.ctl)
         self.store.allowed = {int(k) for k in ctx["rel"]}
+        self.store.daily_groups = {int(k) for k, r in ctx["rel"].items() if not r["is_mother"]}
         return ctx
 
     def hoy(self, action, body):
+        if action in ("add", "edit_task", "new_unit") and "mother_id" in body:
+            if not self.ctl or not isinstance(body["mother_id"], str) or "project_id" in body:
+                raise ValueError("Elige un solo proyecto")
+            if action == "edit_task":
+                from pulso import tasks
+                task = tasks.get(self.store.tconn, int(body["task_id"]))
+                if not task or task["status"] != "pending":
+                    raise ValueError("Esa tarea ya no está pendiente")
+                if "at" in body:
+                    from .hoy import rutinas
+                    rutinas.clean_window(body["at"], body.get("until"))
+            if (action != "edit_task" or "title" in body) and not str(body.get("title") or "").strip():
+                raise ValueError("La tarea necesita un nombre")
+            body = {**body, "project_id": self.ctl.project_for_mother(body["mother_id"])}
         ctx = self._hoy_ctx()
         out = self._hoy(action, body)
         st = out.get("state") if isinstance(out.get("state"), dict) else out
@@ -181,7 +196,7 @@ class App:
         if action == "state":
             return s.state()
         if action == "do_today":
-            out = s.do_today(body["work_unit_id"])
+            out = s.do_today(body["work_unit_id"], commit_proposal=body.get("commit_proposal") is True)
         elif action == "add":
             out = s.add(body["title"], body.get("project_id"), body.get("label"), body.get("tomorrow", False))
         elif action == "schedule":
@@ -210,7 +225,7 @@ class App:
         elif action == "routine_remove":
             return s.routine_remove(body["key"])
         elif action == "complete":
-            out = s.complete(body["task_id"])
+            out = s.complete(body["task_id"], self.completion_context)
         elif action == "undo_complete":
             out = s.undo_complete(body["task_id"])
         elif action == "remove":
@@ -245,12 +260,33 @@ class App:
         st["accents"] = perfil.ACCENTS
         return st
 
+    def completion_context(self, pid):
+        from . import app_api
+        return app_api.completion_context(self.ctl, pid) if self.ctl else {}
+
     def app(self, action, body):
         from . import app_api
         if not self.ctl:
             raise ValueError("Trabajo y Mis proyectos usan los datos reales (no en la copia de prueba)")
-        app_api.act(self.ctl, action, body)
-        out = self._synced({})
+        from pulso import tasks, workunits
+        reward = None
+        fresh_unit = None
+        if action == "complete_unit":
+            w = workunits.get(self.ctl.conn, int(body["work_unit_id"]))
+            if w and w["state"] not in workunits.RESOLVED:
+                children = tasks.completed_children(self.ctl.tconn, {"id": 0, "work_unit_id": w["id"]})
+                fresh_unit = w
+        if action == "complete_task":
+            task = tasks.get(self.store.tconn, int(body["task_id"]))
+            if not task or task["work_unit_id"]:
+                raise ValueError("Esa tarea no es independiente")
+            reward = self.store.complete(task["id"], self.completion_context)["reward"]
+        else:
+            app_api.act(self.ctl, action, body)
+            if fresh_unit:
+                reward = self.store.completion_reward({"level": "media", "title": w["title"]},
+                                                      w["project_id"], children, self.completion_context)
+        out = self._synced({"reward": reward} if reward else {})
         out.update(self.app_state())
         return out
 

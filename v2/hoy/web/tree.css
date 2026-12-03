@@ -66,13 +66,26 @@
 /* ---------------- tree ---------------- */
 .gx:has(.tv) { padding: 0; }
 .tv { --acc: var(--orange); display: flex; flex-direction: column; height: calc(100vh - var(--bar-h, 64px)); }
-.tv-bar { display: flex; align-items: center; gap: 14px; padding: 10px 16px; border-bottom: 1.5px solid var(--ink); background: var(--panel); flex-wrap: wrap; }
-.tv-crumbs { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow: hidden; }
-.tv-crumbs .crumb { font: 600 13px/1.2 var(--sans); background: none; border: 0; padding: 3px 4px; color: var(--mute); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30ch; }
-.tv-crumbs .crumb:first-child { text-transform: uppercase; letter-spacing: .02em; color: var(--ink); font-weight: 700; }
-.tv-crumbs .crumb:first-child::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--acc); margin-right: 7px; vertical-align: 0; }
-.tv-crumbs .crumb.on { color: var(--ink); text-decoration: underline 2px var(--acc); text-underline-offset: 4px; }
-.tv-crumbs .sep { color: var(--faint); }
+.tv-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 14px; padding: 8px 16px; border-bottom: 1.5px solid var(--ink); background: var(--panel); }
+.tv-projects { display: flex; align-items: stretch; gap: 4px; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+.tv-projects button { display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto; min-height: 32px; padding: 4px 8px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--mute); font: 600 13px/1.2 var(--sans); white-space: nowrap; cursor: pointer; }
+.tv-projects button::before { content: ""; width: 8px; height: 8px; flex: none; border-radius: 2px; background: var(--project-accent); }
+.tv-projects button:hover { color: var(--ink); background: var(--paper-2); }
+.tv-projects button[aria-current] { color: var(--ink); border-bottom-color: var(--project-accent); }
+.tv-projects button:focus-visible { outline: 2px solid var(--ink); outline-offset: -3px; }
+.pn-path { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px; margin-right: 28px; font-size: 12px; color: var(--mute); }
+@media (max-width: 980px) {
+  .tv-bar { grid-template-columns: auto minmax(0, 1fr); }
+  .tv-tools { grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; }
+}
+.tv-history { padding: 5px 7px; border: 0; font: 600 11px var(--sans); color: var(--mute); background: transparent; cursor: pointer; }
+.tv-history:hover, .tv-history:focus-visible { color: var(--ink); text-decoration: underline; }
+.task-history { width: min(460px, 90vw); max-height: 75vh; padding: 18px; color: var(--ink); background: var(--panel); border: 1px solid var(--rule-2); }
+.task-history::backdrop { background: #061009aa; }
+.task-history header, .th-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.task-history h2 { margin: 4px 0 12px; font: 650 22px var(--sans); }
+.th-row { border-top: 1px solid var(--rule); padding: 10px 0; overflow-wrap: anywhere; }
+.th-row small { display: block; margin-top: 3px; color: var(--mute); }
 .tv-tools { display: flex; align-items: center; gap: 6px; }
 .tv-zoom { min-width: 44px; text-align: center; font-size: 11px; color: var(--mute); }
 .tv-legend { display: flex; align-items: center; gap: 4px; font: 500 10px/1 var(--mono); color: var(--mute); text-transform: uppercase; letter-spacing: .06em; margin-right: 8px; }

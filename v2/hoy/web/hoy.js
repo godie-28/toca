@@ -106,16 +106,16 @@ function fillRoutine(anchor, r, done) {
 const timeText = (t) => (t.at ? "🕒 " + hm(t.at) + (t.until ? "–" + hm(t.until) : "") : "");
 function openTaskEditor(anchor, t, focusOn = "title") {
   closeIconPicker();
-  const unit = !!t.work_unit_id, list = projectChoices();
-  const opts = (unit ? "" : `<option value="">Sin proyecto (tarea suelta)</option>`) +
-    list.map((p) => `<option value="${p.id}"${p.id === t.project_id ? " selected" : ""}>${esc(p.name)}</option>`).join("");
+  const unit = !!t.work_unit_id;
+  const opts = (unit ? "" : `<option value="">Sin proyecto (tarea suelta)</option>`) + projectOptions(t);
   const pop = el("form", "icon-pick task-edit plate");
   pop.setAttribute("autocomplete", "off");
   pop.setAttribute("aria-label", "Editar tarea");
   pop.innerHTML = `<div class="lbl">Editar tarea</div>
     <label class="te-f">Nombre<textarea class="field te-title" rows="2" maxlength="300">${esc(t.title)}</textarea></label>
-    <label class="te-f">Proyecto<select class="sel te-proj">${opts}</select></label>
+    <div class="te-f"><label for="te-project-picker">Proyecto</label><select id="te-project" class="sel te-proj" aria-label="Proyecto">${opts}</select></div>
     ${unit ? `<p class="m-hint">Es una tarea de su proyecto: el nombre cambia también allí y, si eliges otro proyecto, se mueve.</p>` : ""}
+    <p class="m-hint te-limit" hidden>Tarea Diaria · hasta 4 horas. Si necesitas más tiempo, divídela.</p>
     <div class="te-row"><label class="te-f"><span>Hora <span class="opt">(opcional)</span></span><input type="time" class="field te-at" value="${esc(t.at || "")}"></label>
       <label class="te-f"><span>Hasta <span class="opt">(opcional)</span></span><input type="time" class="field te-until" value="${esc(t.until || "")}"></label></div>
     <div class="fp-row"><button class="key sm go" type="submit">Guardar</button><button type="button" class="lnk te-x">Cancelar</button></div>`;
@@ -128,8 +128,7 @@ function openTaskEditor(anchor, t, focusOn = "title") {
     const v = title.value.trim();
     if (!v) return title.focus();
     if (v !== t.title) body.title = v;
-    const pid = proj.value ? +proj.value : null;
-    if (pid !== (t.project_id || null)) body.project_id = pid;
+    if (proj.value !== String(t.project_id ?? "")) Object.assign(body, projectTarget(proj.value));
     if ((at.value || null) !== (t.at || null) || (until.value || null) !== (t.until || null)) { body.at = at.value || null; body.until = until.value || null; }
     if (Object.keys(body).length === 1) return closeIconPicker(anchor);
     try { S.st = await api("edit_task", body); } catch (err) { return toast(err.message); }
@@ -139,7 +138,11 @@ function openTaskEditor(anchor, t, focusOn = "title") {
   };
   pop.querySelector(".te-x").onclick = () => closeIconPicker(anchor);
   pop.onkeydown = (e) => { if (e.key === "Escape") { e.stopPropagation(); closeIconPicker(anchor); } };
-  const f = focusOn === "project" ? proj : focusOn === "time" ? at : title;
+  const toggleLimit = () => { const r = relOf(proj.value); pop.querySelector(".te-limit").hidden = !r || r.is_mother; };
+  proj.addEventListener("change", toggleLimit);
+  toggleLimit();
+  const projectButton = projectPicker(proj);
+  const f = focusOn === "project" ? projectButton : focusOn === "time" ? at : title;
   f.focus();
   if (f === title) title.setSelectionRange(title.value.length, title.value.length);
 }
@@ -173,6 +176,7 @@ function placePop(pop, anchor, width) {
   S.ipPop = pop;
 }
 function closeIconPicker(back) {
+  if (openProjectMenu && S.ipPop?.contains(openProjectMenu.button)) openProjectMenu.close();
   if (S.ipPop) { S.ipPop.remove(); S.ipPop = null; }
   if (S.ipOutside) { document.removeEventListener("pointerdown", S.ipOutside); S.ipOutside = null; }
   if (back && back.focus) back.focus();
@@ -342,7 +346,7 @@ function lane(t, kind, two) {
     units = `<div class="f-units">${segs(t.project_scope, t.project_resolved, t.project_resolved)}<span class="lbl">${W("Unidad", "Tarea")} ${t.project_resolved + 1} de ${t.project_scope} ${W("del alcance", "del proyecto")}</span></div>`;
   }
   const chip = kind === "a" ? `<span class="chip k">Ahora</span>` : `<span class="chip k par">A la vez</span>`;
-  L.innerHTML = `<div class="f-head">${chip}<span class="f-ctx">${t.work_unit_id ? W("Unidad · " + (ST_LABEL[t.work_unit_state] || ""), "Tarea de proyecto") : ""}</span></div>
+  L.innerHTML = `<div class="f-head">${chip}<span class="f-ctx">${relOf(t.project_id) && !relOf(t.project_id).is_mother ? "Tarea Diaria" : t.work_unit_id ? "Tarea de proyecto" : ""}</span></div>
     <h1 class="f-title ${size}" title="${esc(t.title)}">${esc(t.title)}</h1>
     <div class="f-proj"><button type="button" class="tp-btn" title="Cambiar el proyecto de la tarea">${ctxLine(t, kind === "a" ? 22 : 18)}<span class="tp-car" aria-hidden="true">▾</span></button>${t.at ? `<span class="r-at">${esc(timeText(t))}</span>` : ""}</div>${units}`;
   L.querySelector(".f-proj .tp-btn").onclick = (e) => openTaskEditor(e.currentTarget, t, "project");
@@ -537,15 +541,185 @@ async function saveOrder(restIds, moved, kbd) {
   if (!same) render();   // only redraw if the saved order differs from what is already on screen
 }
 
-function projectChoices() {
-  const pool = [...S.st.projects, ...S.st.others.filter((o) => !S.st.projects.some((p) => p.id === o.id))];
-  return S.st.rel ? pool.filter((p) => { const r = relOf(p.id); return r && (SIMPLE || !r.is_mother); }).sort((a, b) => a.name.localeCompare(b.name, "es")) : S.st.projects;
+function projectTarget(value) {
+  return value.startsWith("mother:") ? { mother_id: value.slice(7) } : { project_id: value ? Number(value) : null };
+}
+function projectOptions(task = null) {
+  const st = S.st, groups = new Map();
+  const current = String(task?.project_id ?? "");
+  let found = false;
+  function section(key, name) {
+    if (!groups.has(key)) groups.set(key, { name, root: null, branches: [] });
+    return groups.get(key);
+  }
+  function option(p, root = false) {
+    const selected = String(p.id) === current;
+    if (selected) found = true;
+    return `<option value="${esc(p.id)}"${root ? " data-root" : ""}${selected ? " selected" : ""}>${esc(p.name)}</option>`;
+  }
+  const pool = st.rel ? [...st.projects, ...st.others] : st.projects;
+  for (const p of pool) {
+    const r = relOf(p.id);
+    if (!st.rel) section(p.id, p.name).root = p;
+    else if (r?.is_mother) section(r.cid, p.name).root = p;
+    else if (r) section(r.mother, r.mother_name).branches.push(p);
+  }
+  for (const m of st.unlinked_mothers || []) section(m.cid, m.name).root = { id: "mother:" + m.cid, name: m.name };
+  const byName = (a, b) => a.name.localeCompare(b.name, "es");
+  let html = [...groups.values()].sort(byName).map(g => {
+    const root = g.root ? option(g.root, true) : "";
+    return `<optgroup label="${esc(g.name)}">${root}${g.branches.sort(byName).map(p => option(p)).join("")}</optgroup>`;
+  }).join("");
+  if (current && !found) {
+    html += `<optgroup label="Asignación actual">${option({ id: current, name: task.project_name || relOf(current)?.name || "Proyecto actual" })}</optgroup>`;
+  }
+  return html;
+}
+
+// Keep the select as the form value. Its grouped options also supply the visual list.
+let openProjectMenu = null;
+function projectPicker(select) {
+  let button = document.getElementById(select.id + "-picker");
+  if (!button) {
+    button = el("button", "sel project-trigger");
+    button.id = select.id + "-picker";
+    button.type = "button";
+    button.setAttribute("role", "combobox");
+    button.setAttribute("aria-haspopup", "listbox");
+    button.setAttribute("aria-expanded", "false");
+    select.hidden = true;
+    select.after(button);
+    button.onclick = () => {
+      if (openProjectMenu?.button === button) openProjectMenu.close();
+      else showProjectMenu(select, button);
+    };
+    button.onkeydown = e => {
+      if (e.ctrlKey || e.metaKey || (e.altKey && !["ArrowDown", "ArrowUp"].includes(e.key))) {
+        if (openProjectMenu?.button === button) e.stopPropagation();
+        return;
+      }
+      if (openProjectMenu?.button === button) {
+        openProjectMenu.key(e);
+      } else if (["ArrowDown", "ArrowUp", "Home", "End"].includes(e.key) || (e.key.length === 1 && e.key !== " ")) {
+        e.preventDefault(); e.stopPropagation();
+        showProjectMenu(select, button);
+        if (["Home", "End"].includes(e.key) || e.key.length === 1) openProjectMenu.key(e);
+      }
+    };
+  }
+  const name = select.selectedOptions[0]?.text || "Sin proyecto";
+  button.textContent = name;
+  button.setAttribute("aria-label", (select.getAttribute("aria-label") || "Proyecto") + ", " + name);
+  return button;
+}
+function showProjectMenu(select, button) {
+  openProjectMenu?.close();
+  button.focus({ preventScroll: true });
+  const menu = el("div", "project-menu");
+  menu.id = button.id + "-list";
+  menu.setAttribute("role", "listbox");
+  menu.setAttribute("aria-label", "Proyectos y tareas madre");
+  for (const child of select.children) {
+    let parent = menu;
+    if (child.tagName === "OPTGROUP") {
+      parent = el("div", "project-section");
+      parent.setAttribute("role", "group");
+      parent.setAttribute("aria-label", child.label);
+      if (!child.querySelector("[data-root]")) {
+        const heading = el("div", "project-heading");
+        heading.textContent = child.label;
+        parent.append(heading);
+      }
+      menu.append(parent);
+    }
+    for (const opt of parent === menu ? [child] : child.children) {
+      const row = el("div", "project-option" + (opt.hasAttribute("data-root") ? " project-heading" : ""));
+      row.id = menu.id + "-" + opt.index;
+      row.dataset.index = opt.index;
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", String(opt.selected));
+      row.textContent = opt.text;
+      parent.append(row);
+    }
+  }
+  button.after(menu);
+  if (menu.showPopover) { menu.setAttribute("popover", "manual"); menu.showPopover(); }
+  const rows = [...menu.querySelectorAll("[role=option]")];
+  let active = Math.max(0, select.selectedIndex), prefix = "", lastKey = 0;
+  function point(n) {
+    if (!rows.length) return;
+    rows[active]?.classList.remove("active");
+    active = Math.max(0, Math.min(n, rows.length - 1));
+    rows[active].classList.add("active");
+    button.setAttribute("aria-activedescendant", rows[active].id);
+    const r = rows[active].getBoundingClientRect(), box = menu.getBoundingClientRect();
+    if (r.top < box.top + 5) menu.scrollTop += r.top - box.top - 5;
+    else if (r.bottom > box.bottom - 5) menu.scrollTop += r.bottom - box.bottom + 5;
+  }
+  function place() {
+    if (!button.isConnected || !button.getClientRects().length) return close();
+    const r = button.getBoundingClientRect();
+    const below = innerHeight - r.bottom - 12, above = r.top - 12;
+    const down = below >= Math.min(400, menu.scrollHeight + 2) || below >= above;
+    const w = Math.min(innerWidth - 16, Math.max(r.width, 254));
+    menu.style.width = w + "px";
+    menu.style.left = Math.max(8, Math.min(r.left, innerWidth - w - 8)) + "px";
+    menu.style.maxHeight = Math.max(0, Math.min(400, down ? below : above)) + "px";
+    menu.style.top = (down ? r.bottom + 4 : r.top - 4 - menu.offsetHeight) + "px";
+  }
+  function close() {
+    events.abort();
+    menu.remove();
+    button.setAttribute("aria-expanded", "false");
+    button.removeAttribute("aria-controls");
+    button.removeAttribute("aria-activedescendant");
+    openProjectMenu = null;
+  }
+  function choose(n) {
+    if (!rows[n]) return;
+    select.selectedIndex = Number(rows[n].dataset.index);
+    projectPicker(select);
+    close();
+    button.focus({ preventScroll: true });
+    select.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  function key(e) {
+    if (e.key === "Tab") { close(); return; }
+    e.stopPropagation();
+    if (e.key === "Escape") close();
+    else if (e.key === "Enter" || e.key === " ") choose(active);
+    else if (e.key === "ArrowDown") point(active + 1);
+    else if (e.key === "ArrowUp") point(active - 1);
+    else if (e.key === "Home") point(0);
+    else if (e.key === "End") point(rows.length - 1);
+    else if (e.key.length === 1) {
+      const now = Date.now();
+      prefix = (now - lastKey > 800 ? "" : prefix) + e.key;
+      lastKey = now;
+      const i = rows.findIndex(row => row.textContent.toLocaleLowerCase("es").startsWith(prefix.toLocaleLowerCase("es")));
+      if (i >= 0) point(i);
+    } else return;
+    e.preventDefault();
+  }
+  const events = new AbortController(), opts = { signal: events.signal };
+  function outside(e) { if (e.target !== button && !menu.contains(e.target)) close(); }
+  document.addEventListener("pointerdown", outside, opts);
+  document.addEventListener("focusin", outside, opts);
+  window.addEventListener("resize", place, opts);
+  document.addEventListener("scroll", e => { if (e.target !== menu) place(); }, { ...opts, capture: true });
+  menu.onmousedown = e => e.preventDefault();
+  menu.onclick = e => { const row = e.target.closest("[role=option]"); if (row) choose(Number(row.dataset.index)); };
+  openProjectMenu = { button, close, key };
+  button.setAttribute("aria-expanded", "true");
+  button.setAttribute("aria-controls", menu.id);
+  place(); point(active);
 }
 function renderAddProjects() {
   const sel = $("#add-project"), cur = sel.value;
-  const list = projectChoices();
-  sel.innerHTML = `<option value="">Sin proyecto</option>` + list.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join("");
-  sel.value = list.some((p) => String(p.id) === cur) ? cur : "";
+  if (openProjectMenu?.button.id === "add-project-picker") openProjectMenu.close();
+  sel.innerHTML = `<option value="">Sin proyecto</option>` + projectOptions();
+  sel.value = [...sel.options].some(o => o.value === cur) ? cur : "";
+  projectPicker(sel);
   addSummary();
 }
 function addSummary() {
@@ -766,7 +940,7 @@ $("#streak-history").addEventListener("close", () => $("#streak-module")?.focus(
    dragged onto the left column (Hoy). Nothing here changes data until you tap or drop. */
 function branchList() {
   const rel = (S.st && S.st.rel) || {};
-  return Object.entries(rel).filter(([, r]) => SIMPLE || !r.is_mother).map(([pid, r]) => ({ pid: +pid, ...r }));
+  return Object.entries(rel).map(([pid, r]) => ({ pid: +pid, ...r }));
 }
 
 /* «Mis rutinas» (2026-11-30, after a heuristic review of the old inline editor): a dialog with room to choose, rename,
@@ -926,9 +1100,12 @@ function paintRoutines(focusSel) {
 function renderBacklog() {
   const box = $("#backlog"), st = S.st;
   if (!box) return;
+  if (openProjectMenu?.button.id === "bl-branch-picker") openProjectMenu.close();
+  const expanded = new Set([...box.querySelectorAll("details[open][data-owner]")].map(d => d.dataset.owner));
+  const captureOpen = !!box.querySelector(".bl-capture[open]");
   const keep = box.querySelector("#bl-title");
   const draft = keep ? keep.value : "", hadFocus = keep && document.activeElement === keep;
-  box.innerHTML = `<div class="bl-h"><span class="lbl">${W("Backlog", "Pendientes")}</span><span class="bl-hint">Pulsa o arrastra a Hoy toca</span></div>`;
+  box.replaceChildren();
 
   // 1 · routines (each person chooses which ones to keep and adds their own)
   const has = (st.routines || []).length;
@@ -955,16 +1132,17 @@ function renderBacklog() {
   box.append(grid);
 
   // 2 · quick capture into a branch
-  const branches = branchList().sort((a, b) => a.mother_name.localeCompare(b.mother_name) || a.name.localeCompare(b.name));
-  const groups = {};
-  branches.forEach((b) => (groups[b.mother_name] = groups[b.mother_name] || []).push(b));
-  const opts = Object.entries(groups).map(([m, bs]) => `<optgroup label="${esc(m)}">${bs.map((b) => `<option value="${b.pid}">${esc(b.name)}</option>`).join("")}</optgroup>`).join("");
-  if (branches.length) {
+  box.append(el("div", "bl-h", '<h2 class="lbl">Mis proyectos</h2>'));
+  const opts = projectOptions();
+  if (opts) {
     const f = el("form", "bl-add", `<input id="bl-title" class="bl-in" placeholder="Anotar una tarea de un proyecto…" aria-label="Nueva tarea de proyecto" autocomplete="off">
-      <div class="bl-row"><select id="bl-branch" class="sel" aria-label="${W("Rama", "Proyecto")}">${opts}</select>
-      <button type="submit" class="key sm ghost" title="${W("Guardarla en el backlog de esa rama", "Guardarla en ese proyecto, para más adelante")}">Guardar</button>
+      <div class="bl-row"><select id="bl-branch" class="sel" aria-label="Proyecto o tarea madre">${opts}</select>
+      <button type="submit" class="key sm ghost" title="${"Guardar para más adelante"}">Guardar</button>
       <button type="button" class="key sm go" id="bl-today" title="${W("Guardarla y ponerla en Hoy toca", "Guardarla en ese proyecto y ponerla en Hoy toca")}">Hoy</button></div>`);
-    box.append(f);
+    const capture = el("details", "bl-capture", "<summary>＋ Anotar tarea</summary>");
+    capture.open = captureOpen || !!draft;
+    capture.append(f);
+    box.append(capture);
     const sel = f.querySelector("#bl-branch");
     // default branch: the last one used, else the project of the task in focus, else the busiest branch
     const has = (v) => v && [...sel.options].some((o) => o.value === String(v));
@@ -973,7 +1151,13 @@ function renderBacklog() {
       .filter(([pid]) => has(pid)).sort((a, b) => b[1] - a[1])[0];
     const pick = [S.blBranch, focusPid, busiest && busiest[0]].find(has);
     if (pick) sel.value = String(pick);
-    sel.onchange = () => { S.blBranch = sel.value; };
+    projectPicker(sel);
+    const updatePlaceholder = () => {
+      const daily = relOf(sel.value) && !relOf(sel.value).is_mother;
+      f.querySelector("#bl-title").placeholder = daily ? "Nueva Tarea Diaria · hasta 4 h" : "Nueva tarea del proyecto";
+    };
+    sel.onchange = () => { S.blBranch = sel.value; updatePlaceholder(); };
+    updatePlaceholder();
     f.querySelector("#bl-title").value = draft;
     if (hadFocus) f.querySelector("#bl-title").focus();
     const save = async (today) => {
@@ -981,47 +1165,90 @@ function renderBacklog() {
       if (!title) return f.querySelector("#bl-title").focus();
       S.blBranch = sel.value;
       const name = sel.options[sel.selectedIndex].text;
-      try { S.st = await api("new_unit", { project_id: +sel.value, title, today }); } catch (e) { return toast("No se pudo guardar: " + e.message); }
+      try { S.st = await api("new_unit", { ...projectTarget(sel.value), title, today }); } catch (e) { return toast("No se pudo guardar: " + e.message); }
       f.querySelector("#bl-title").value = "";
-      S.fresh.branch = +sel.value;
+      if (sel.value.startsWith("mother:")) {
+        S.blBranch = Object.keys(S.st.rel).find(pid => S.st.rel[pid].cid === sel.value.slice(7));
+      }
+      S.fresh.branch = Number(S.blBranch);
 
       toast(today ? "Guardada y en Hoy toca" : "Guardada en " + name);
       render();
-      const i = $("#bl-title"); if (i) { i.value = ""; i.focus(); }
+      const i = $("#bl-title"); if (i) i.focus();
     };
     f.onsubmit = (e) => { e.preventDefault(); save(false); };
     f.querySelector("#bl-today").onclick = () => save(true);
   }
 
-  // 3 · open units by branch (branches with something waiting; the ones already in Hoy first)
-  const by = {};
-  (st.backlog || []).forEach((u) => (by[u.project_id] = by[u.project_id] || []).push(u));
-  const inToday = new Set(st.today.map((t) => t.project_id));
-  const live = branches.filter((b) => by[b.pid]).sort((a, b) => (inToday.has(b.pid) - inToday.has(a.pid))
-    || ((b.state === "en desarrollo") - (a.state === "en desarrollo")) || by[b.pid].length - by[a.pid].length);
-  const list = el("div", "bl-list");
-  if (!live.length) list.append(el("div", "bl-empty", "Nada esperando. Lo que anotes arriba queda aquí."));
-  for (const b of live) {
-    const us = by[b.pid], open = S.blOpen && S.blOpen[b.pid], max = open ? us.length : 3;
-    const g = el("div", "bl-g" + (S.fresh.branch === b.pid ? " fresh" : ""));
-    g.innerHTML = `<div class="bl-gh">${embEl(b.badge, 16)}<button class="bl-gn" title="Ver en Mis proyectos">${esc(b.name)}</button>${b.is_mother ? "" : `<span class="bl-gm">${esc(b.mother_name)}</span>`}<button class="bl-plus" title="Anotar una tarea en ${esc(b.name)}" aria-label="Anotar en ${esc(b.name)}">+</button></div>`;
-    g.querySelector(".bl-gn").onclick = () => { if (st.real && typeof openInTree === "function") openInTree(b.cid, b.mother); };
-    g.querySelector(".bl-plus").onclick = () => { const s2 = $("#bl-branch"); if (s2) { s2.value = String(b.pid); S.blBranch = s2.value; } const i = $("#bl-title"); if (i) i.focus(); };
-    for (const u of us.slice(0, max)) {
-      const c = el("div", "bl-u s-" + u.state, `<span class="bl-dot" aria-hidden="true"></span><span class="bl-ut">${esc(u.title)}</span><button class="bl-go" title="Hacer hoy" aria-label="Hacer hoy: ${esc(u.title)}">Hoy →</button>`);
-      c.draggable = true;
-      c.dataset.drag = "u:" + u.id;
-      c.title = u.state === "proposed" ? "Propuesta · arrástrala a Hoy toca" : "Comprometida · arrástrala a Hoy toca";
-      c.querySelector(".bl-go").onclick = () => doToday(u.id);
-      g.append(c);
-    }
-    if (us.length > 3) {
-      const m = el("button", "bl-more", open ? "Ver menos" : `+${us.length - 3} más`);
-      m.onclick = () => { S.blOpen = S.blOpen || {}; S.blOpen[b.pid] = !open; renderBacklog(); };
-      g.append(m);
-    }
-    list.append(g);
+  const owners = new Map(), roots = [];
+  function addOwner(id, name, target, parent = null) {
+    if (!owners.has(id)) owners.set(id, { id, name, target, parent, children: [], units: [] });
+    return owners.get(id);
   }
+  for (const m of st.unlinked_mothers || []) addOwner(m.cid, m.name, "mother:" + m.cid);
+  for (const b of branchList()) {
+    addOwner(b.mother, b.mother_name, b.is_mother ? String(b.pid) : "mother:" + b.mother);
+    const owner = addOwner(b.cid, b.name, String(b.pid), b.parent || (b.is_mother ? null : b.mother));
+    owner.target = String(b.pid);
+  }
+  if (!st.rel) for (const p of st.projects) addOwner(String(p.id), p.name, String(p.id));
+  const byPid = new Map([...owners.values()].map(owner => [owner.target, owner]));
+  for (const owner of owners.values()) {
+    const parent = owners.get(owner.parent);
+    if (parent && parent !== owner) parent.children.push(owner);
+    else roots.push(owner);
+  }
+  for (const u of st.backlog || []) byPid.get(String(u.project_id))?.units.push(u);
+  for (const [tasks, when] of [[st.today, "En Hoy"], [st.tomorrow, "Mañana"]]) {
+    for (const task of tasks || []) byPid.get(String(task.project_id))?.units.push({ title: task.title, when });
+  }
+  const sortNames = (a, b) => a.name.localeCompare(b.name, "es");
+  function accordion(owner, isRoot) {
+    const d = el("details", isRoot ? "bl-project" : "bl-mother");
+    d.dataset.owner = owner.id;
+    d.open = expanded.has(owner.id);
+    const summary = el("summary", "", `<span>${esc(owner.name)}</span>`);
+    d.append(summary);
+    const body = el("div", "bl-children");
+    for (const child of owner.children.sort(sortNames)) body.append(accordion(child, false));
+    if (owner.units.length) body.append(el("div", "bl-kind", isRoot ? "Tareas del proyecto" : "Tareas Diarias · hasta 4 h"));
+    for (const u of owner.units) {
+      const row = el("div", "bl-task", `<span>${esc(u.title)}</span>`);
+      if (u.when) row.append(el("span", "bl-when", u.when));
+      else {
+        const go = el("button", "bl-go", "Hoy →");
+        go.type = "button";
+        go.setAttribute("aria-label", (u.state === "proposed" ? "Comprometer para hoy: " : "Hacer hoy: ") + u.title);
+        go.title = u.state === "proposed" ? "Comprometer y hacer hoy" : "Hacer hoy";
+        go.onclick = () => doToday(u.id, go);
+        row.draggable = true; row.dataset.drag = "u:" + u.id;
+        row.append(go);
+      }
+      body.append(row);
+    }
+    if (opts) {
+      const add = el("button", "lnk bl-note", isRoot ? "+ Anotar tarea" : "+ Anotar Tarea Diaria");
+      add.onclick = () => {
+        const sel = $("#bl-branch");
+        sel.closest("details").open = true;
+        sel.value = owner.target;
+        projectPicker(sel);
+        sel.dispatchEvent(new Event("change"));
+        $("#bl-title").focus();
+      };
+      body.append(add);
+    }
+    if (st.real) {
+      const tree = el("button", "lnk bl-tree", "Ver en el árbol");
+      tree.onclick = () => openInTree(owner.id, isRoot ? owner.id : relOf(owner.target)?.mother || owner.id);
+      body.append(tree);
+    }
+    d.append(body);
+    return d;
+  }
+  const list = el("div", "bl-accordion");
+  for (const root of roots.sort(sortNames)) list.append(accordion(root, true));
+  if (!roots.length) list.append(el("p", "bl-empty", "Crea tu primer proyecto en Mis proyectos."));
   box.append(list);
 }
 
@@ -1183,7 +1410,9 @@ function toast(msg, undoId) {
 
 async function doToday(wid, btn) {
   if (btn) btn.classList.add("pressed");
-  S.st = await api("do_today", { work_unit_id: wid });
+  const proposal = S.st.backlog?.some(u => u.id === wid && u.state === "proposed");
+  try { S.st = await api("do_today", { work_unit_id: wid, commit_proposal: !!proposal }); }
+  catch (e) { if (btn) btn.classList.remove("pressed"); return toast(e.message); }
   const t = S.st.today.find((x) => x.work_unit_id === wid);
   toast("Añadida a Hoy toca" + (S.st.today[0] && S.st.today[0].work_unit_id === wid ? " · ahora en foco" : ""));
   if (S.mode === "proyectos" && !S.drawer) { render(); return; }
@@ -1220,6 +1449,7 @@ async function complete(tid, node, btn) {
 
 /* ---------- rewards: micro · media · cinematic ---------- */
 function reward(r) {
+  if (r.current_project && r.level === "micro") return toast(`¡Estás al día con ${r.current_project}!`, r.task_id);
   if (r.level === "micro") return toast(`Hecho · ${r.title.length > 50 ? r.title.slice(0, 49) + "…" : r.title}`, r.task_id);
   if (r.level === "media") return showMedia(r);
   return showCine(r);
@@ -1233,7 +1463,7 @@ function showMedia(r) {
   m.classList.remove("out");
   m.innerHTML = `<div class="m-head">${embEl(p.institution, 26)}<span class="lbl">Unidad resuelta</span><span class="lbl" style="margin-left:auto">${hhmm(r.at)}</span></div>
     <div class="m-title">${esc(r.title)}</div>
-    <div class="m-proj">${esc(r.project_name || "")}</div>
+    <div class="m-proj">${r.current_project ? `¡Estás al día con ${esc(r.current_project)}!` : esc(r.project_name || "")}</div>
     <div class="m-meter">${segs(r.scope, r.resolved, -1, r.resolved - 1)}<span class="m-read">${r.resolved_before}→${r.resolved}<span class="lbl"> / ${r.scope}</span></span></div>
     ${r.next_unit && !inToday ? `<div class="m-next"><span class="lbl">Siguiente en este proyecto</span><div class="nt">${esc(r.next_unit.title)}</div>
       <div class="m-acts"><button class="key sm go" id="m-do">Hacer hoy</button><button class="key sm ghost" id="m-close">Seguir con Hoy toca</button></div></div>`
@@ -1248,24 +1478,16 @@ function showMedia(r) {
 }
 
 function showCine(r) {
-  const c = $("#cine"), st = S.st;
-  const head = r.headline || "DÍA DESPEJADO";
-  const advanced = [...new Map(st.done.filter((t) => t.project_id).map((t) => [t.project_id, t])).values()];
-  const sub = r.reason === "scope"
-    ? W(`«${esc(r.project_name)}»: todas las unidades del alcance actual están resueltas. Lo marcaste tú; «verificado» sigue pidiendo evidencia.`,
-        `«${esc(r.project_name)}»: todas sus tareas están hechas.`) + (r.also_clear_day ? " Y «Hoy toca» quedó despejado." : "")
-    : `Todo lo que elegiste para hoy está resuelto: ${st.stats.done} de ${st.stats.done}.`;
+  const c = $("#cine"), head = "TAREA MADRE COMPLETADA";
+  const count = r.child_count;
   const now = new Date();
   c.hidden = false;
   c.innerHTML = `<div class="scan"></div><div class="c-inner">
     <div class="c-meta"><span>Toca · registro</span><span>${now.toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" })} · ${now.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}</span></div>
     <div class="c-head" aria-label="${esc(head)}">${(() => { let i = 0; return head.split(" ").map((w) => `<span class="w">${[...w].map((ch) => `<span style="animation-delay:${(i++ * 0.035).toFixed(3)}s">${esc(ch)}</span>`).join("")}</span>`).join(" "); })()}</div>
-    <div class="c-sub">${sub}</div>
-    <div class="c-grid"><div><div class="lbl">Resueltas hoy</div><div class="v">${String(st.stats.done).padStart(2, "0")}</div></div>
-      <div><div class="lbl">${W("Unidades de proyecto", "Tareas de proyecto")}</div><div class="v">${String(st.stats.units_done).padStart(2, "0")}</div></div>
-      <div><div class="lbl">Proyectos avanzados</div><div class="v o">${String(st.stats.projects_advanced).padStart(2, "0")}</div></div></div>
-    <div class="c-list">${st.done.slice(0, 8).map((t, i) => `<div style="animation-delay:${(0.5 + i * 0.07).toFixed(2)}s"><span class="tm">${hhmm(t.closed_at)}</span><span class="ok"></span><span>${esc(t.title)}</span><span class="pj">${esc(t.project_name || "")}</span></div>`).join("")}</div>
-    ${advanced.length ? `<div class="c-embs">${advanced.map((t) => `<span class="emblem" title="${esc(t.project_name)}">${emb(badgeOf(t), 40, { ink: "#E9EFEA", acc: "#FF8A4C" })}</span>`).join("")}</div>` : ""}
+    <h2 class="mother-name">${esc(r.mother_name)}</h2>
+    <div class="mother-count"><div><div class="lbl">${r.child_kind === "daily" ? "Tareas Diarias resueltas" : "Subtareas resueltas"}</div><div class="v">${count}</div></div></div>
+    ${r.current_project ? `<p>¡Estás al día con ${esc(r.current_project)}!</p>` : r.project_name ? `<p>${esc(r.project_name)}</p>` : ""}
     <div class="c-acts"><button class="key go" id="c-go">Continuar</button></div>
   </div><div class="c-hint">Esc · continuar</div>`;
   $("#c-go").onclick = () => { c.hidden = true; c.innerHTML = ""; };
@@ -1278,9 +1500,9 @@ function addOpts(open) {
   $("#add-more").setAttribute("aria-expanded", String(open));
   $("#add").classList.toggle("open", open);
 }
-$("#add-more").onclick = () => { const open = $("#add-opts").hidden; addOpts(open); if (open) $("#add-project").focus(); };
+$("#add-more").onclick = () => { const open = $("#add-opts").hidden; addOpts(open); if (open) $("#add-project-picker").focus(); };
 $("#add-project").onchange = () => { if ($("#add-project").value) $("#add-label").value = ""; addSummary(); };
-$("#add-label").onchange = () => { if ($("#add-label").value) $("#add-project").value = ""; addSummary(); };
+$("#add-label").onchange = () => { if ($("#add-label").value) { $("#add-project").value = ""; projectPicker($("#add-project")); } addSummary(); };
 $("#add").addEventListener("keydown", (e) => {
   if (e.key !== "Escape") return;
   e.stopPropagation();
@@ -1292,7 +1514,7 @@ $("#add").onsubmit = async (e) => {
   const t = $("#add-title").value.trim();
   if (!t) return $("#add-title").focus();
   try {
-    S.st = await api("add", { title: t, project_id: +$("#add-project").value || null, label: $("#add-label").value || null });
+    S.st = await api("add", { title: t, ...projectTarget($("#add-project").value), label: $("#add-label").value || null });
   } catch (err) { return toast("No se pudo añadir: " + err.message); }
   $("#add-title").value = "";
   $("#add-project").value = ""; $("#add-label").value = "";
@@ -1316,7 +1538,7 @@ document.addEventListener("keydown", (e) => {
   if (!$("#cine").hidden) { if (e.key === "Escape" || e.key === "Enter") { e.preventDefault(); ($("#c-go") || {}).click?.(); } return; }
   if (e.key === "Escape") { if (S.drawer) return closeDrawer(); if (!$("#media").hidden) return ($("#m-close") || {}).click?.(); }
   if ((e.ctrlKey || e.metaKey) && e.key === "Enter" && S.mode === "hoy" && S.st.today[0]) { e.preventDefault(); const f = $(".focus .lane.a"); return complete(S.st.today[0].id, f, f.querySelector(".key.go")); }
-  if (e.target.matches("input, select, textarea")) return;
+  if (e.target.matches("input, select, textarea, .project-trigger")) return;
   const k = e.key.toLowerCase();
   if (k === "h") setMode("hoy");
   if (k === "p" && !S.st.real) setMode("proyectos");

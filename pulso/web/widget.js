@@ -33,7 +33,7 @@ function expand(target) {
 }
 
 const MAX_TASKS = 8;
-let prefs = { view: "projects", density: "compact", wake: true, motion: "system" };
+let prefs = { view: "tasks", density: "compact", wake: true, motion: "system" };
 let last = null;
 let showAllTasks = false;
 let loading = 0;
@@ -48,16 +48,21 @@ async function completeTask(task, button, event) {
     const response = await fetch(`/api/tasks/${task.id}/complete`, {
       method: "POST", headers: { "X-Pulso": "1" }
     });
-    if (!response.ok) throw new Error(String(response.status));
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "No se pudo confirmar la tarea.");
     ++loading;
-    last[1] = { ...last[1], pending: last[1].pending.filter(t => t.id !== task.id) };
-    render(...last);
-    feedback.textContent = "Hecha · " + task.title;
-    if (document.activeElement === document.body && prefs.view === "tasks") {
+    last = { ...last, pending: last.pending.filter(t => t.id !== task.id) };
+    render(last);
+    const r = result.reward || {};
+    feedback.classList.toggle("celebration", r.reason === "mother_task");
+    feedback.textContent = (r.reason === "mother_task" ? "¡Tarea madre completada! " + r.mother_name : "Hecha · " + task.title)
+      + (r.current_project ? " · ¡Estás al día con " + r.current_project + "!" : "");
+    if (document.activeElement === document.body) {
       ($("#taskList button") || $("#viewBtn")).focus({ preventScroll: true });
     }
   } catch (error) {
-    feedback.textContent = "No se pudo confirmar la tarea. Vuelve a intentarlo.";
+    feedback.classList.remove("celebration");
+    feedback.textContent = error.message || "No se pudo confirmar la tarea.";
   } finally {
     completing.delete(task.id);
     button.removeAttribute("aria-disabled");
@@ -73,92 +78,49 @@ function clock() {
   $("#clock").textContent = d.toLocaleDateString("es", { weekday: "short", day: "numeric", month: "short" }).replace(/\./g, "").toUpperCase();
 }
 
-function render(day, tasks) {
-  $("#reviewDay").hidden = !tasks.review_due;
-  const inTasks = prefs.view === "tasks";
-  const w = $("#widget");
-  w.classList.toggle("view-tasks", inTasks);
-  w.classList.toggle("normal", prefs.density === "normal");
-  for (const s of $("#viewBtn").children) s.classList.toggle("on", s.dataset.v === prefs.view);
-  $("#viewBtn").setAttribute("aria-label", inTasks ? "Vista tareas activa · cambiar a Vista proyectos" : "Vista proyectos activa · cambiar a Vista tareas");
+function render(tasks) {
+  const grouped = prefs.view === "projects";
+  const widget = $("#widget");
+  widget.classList.toggle("view-tasks", !grouped);
+  widget.classList.toggle("normal", prefs.density === "normal");
+  for (const tab of $("#viewBtn").children) tab.classList.toggle("on", tab.dataset.v === prefs.view);
+  $("#viewBtn").setAttribute("aria-label", grouped ? "Tareas de hoy por proyecto · cambiar a lista" : "Tareas de hoy · agrupar por proyecto");
   $("#densityBtn").setAttribute("aria-pressed", String(prefs.density === "normal"));
-  $("#densityBtn").title = prefs.density === "normal" ? "Densidad normal (con descripciones) · pasar a compacto" : "Densidad compacta · pasar a normal";
-
-  const ul = $("#projects"); ul.textContent = "";
-  $("#projMod").hidden = inTasks;
-  const px = prefs.density === "normal" ? 32 : 24;
-  for (const p of inTasks ? [] : day.pulse) {
-    const b = p.progress;
-    const inst = institutionLabel(p);
-    const info = pulseInfo(p);
-    const sub = p.subtitle && prefs.density === "normal" ? el("span", { class: "sub" }, p.subtitle.text) : null;
-    ul.append(el("li", { class: `row s-${p.status}${p.stale ? " stale" : ""}`, tabindex: "0", role: "button",
-        title: `${p.name} · ${inst}. Pulso: ${info.label}. Progreso: ${b.label}`, "data-id": p.project_id,
-        onclick: () => expand({ project: p.project_id }),
-        onkeydown: (e) => { if (e.key === "Enter") expand({ project: p.project_id }); } },
-      Emblems.of(p, px, inst),
-      el("span", { class: "names" }, el("span", { class: "inst" }, inst), el("span", { class: "name" }, p.name), sub),
-      pulseReading(p),
-      progressBar(b)));
+  $("#reviewDay").hidden = !tasks.review_due;
+  $(".mod-foot").hidden = !tasks.review_due;
+  const daily = tasks.pending.filter(t => t.daily), other = tasks.pending.filter(t => !t.daily);
+  const ordered = [...daily, ...other];
+  $("#taskCount").textContent = String(daily.length).padStart(2, "0");
+  const list = $("#taskList"), focused = document.activeElement?.dataset.taskId, scroll = list.scrollTop;
+  list.replaceChildren();
+  if (ordered.length <= MAX_TASKS) showAllTasks = false;
+  const visible = showAllTasks ? ordered : ordered.slice(0, MAX_TASKS);
+  const sections = new Map();
+  for (const t of visible) {
+    const key = grouped ? (t.root_id ?? "loose") : (t.daily ? "daily" : "other");
+    if (!sections.has(key)) sections.set(key, []);
+    sections.get(key).push(t);
   }
-  FX.restamp(ul);
-  $("#projCount").textContent = String(day.pulse.length).padStart(2, "0");
-  $("#empty").hidden = day.pulse.length > 0;
-
-  // Pending tasks and suggestions have different actions.
-  const n = tasks.pending.length;
-  $("#taskBox").hidden = !inTasks;
-  $("#taskCount").textContent = String(n).padStart(2, "0");
-  const tl = $("#taskList");
-  const focused = document.activeElement?.dataset.taskId;
-  const scroll = tl.scrollTop;
-  tl.textContent = "";
-  if (n <= MAX_TASKS) showAllTasks = false;
-  if (inTasks) {
-    const byId = Object.fromEntries(day.pulse.map((p) => [p.project_id, p]));
-    for (const t of (showAllTasks ? tasks.pending : tasks.pending.slice(0, MAX_TASKS))) {
-      const proj = t.project_id && byId[t.project_id];
-      const button = el("button", { type: "button", class: "wtask" + (t.project_name ? " linked" : ""),
-          "data-task-id": t.id, "aria-label": "Completar " + t.title,
-          "aria-disabled": completing.has(t.id) ? "true" : null,
-          onclick: (e) => completeTask(t, e.currentTarget, e) },
-        el("span", { class: "tick", "aria-hidden": "true" }),
-        el("span", { class: "ttext" }, t.title, t.project_name
-          ? el("span", { class: "tproj" }, proj ? Emblems.of(proj, 12) : null, t.project_name) : null));
-      tl.append(el("li", {}, button));
-    }
-    if (!n) tl.append(el("li", { class: "quiet wtask-empty" }, "Sin tareas pendientes"));
-    // «Sugerido para hoy» (read-only here: choosing happens in the expanded view)
-    for (const sg of (tasks.suggestions || []).slice(0, n ? 1 : 3)) {
-      tl.append(el("li", { class: "wtask wsuggest", role: "button", tabindex: "0", title: "Sugerido para hoy · " + sg.why,
-          onclick: () => expand("tasks"), onkeydown: (e) => { if (e.key === "Enter") expand("tasks"); } },
-        el("span", { class: "tick sugg" }, "+"),
-        el("span", { class: "ttext" }, sg.title, el("span", { class: "tproj" }, "Sugerido · " + sg.project))));
+  for (const [key, rows] of sections) {
+    const label = grouped ? rows[0].root_name || "Otras tareas de hoy" : key === "other" ? "Otras tareas de hoy" : "";
+    if (label) list.append(el("li", { class: "wt-group" }, label));
+    for (const t of rows) {
+      const context = [grouped ? null : t.root_name, t.parent_name, t.at ? t.at + (t.until ? "–" + t.until : "") : null].filter(Boolean).join(" › ");
+      const button = el("button", { type: "button", class: "wtask" + (t.daily ? " linked" : ""),
+        "data-task-id": t.id, "aria-label": "Completar " + t.title, title: context || t.title,
+        "aria-disabled": completing.has(t.id) ? "true" : null, onclick: e => completeTask(t, e.currentTarget, e) },
+        el("span", { class: "tick", "aria-hidden": "true" }), el("span", { class: "ttext" }, t.title,
+          context ? el("span", { class: "tproj" }, context) : null));
+      list.append(el("li", {}, button));
     }
   }
-  $("#taskMore").hidden = !inTasks || n <= MAX_TASKS;
-  $("#taskMore").textContent = showAllTasks ? "Ver menos" : `Ver ${n - MAX_TASKS} más`;
+  if (!ordered.length) list.append(el("li", { class: "quiet wtask-empty" }, "Sin tareas pendientes para hoy"));
+  $("#taskMore").hidden = ordered.length <= MAX_TASKS;
+  $("#taskMore").textContent = showAllTasks ? "Ver menos" : `Ver ${ordered.length - MAX_TASKS} más`;
   $("#taskMore").setAttribute("aria-expanded", String(showAllTasks));
-  tl.scrollTop = scroll;
-  if (focused) tl.querySelector(`[data-task-id="${focused}"]`)?.focus({ preventScroll: true });
-
-  // Other activities only when there is something meaningful (same rule as the full view).
-  const other = day.other.filter((o) => o.kind !== "unlabeled" || day.other.length > 1);
-  const ol = $("#otherLine");
-  ol.hidden = other.length === 0 || inTasks;
-  ol.textContent = other.length ? "Otras actividades · " + other.slice(0, 3).map((o) => o.title).join(" · ") : "";
-
-  $("#tasksLine").hidden = inTasks;
-  $("#tasksLine").textContent = n === 0 ? "Sin tareas pendientes" : n === 1 ? "1 tarea pendiente" : `${n} tareas pendientes`;
-
-  const asOf = $("#asOf");
-  if (asOf) {
-    const stale = day.pulse.find(p => p.stale);
-    asOf.hidden = !stale;
-    asOf.textContent = stale ? `Pulso con datos de ChatGPT hasta ${stale.as_of}: no es «hoy»` : "";
-  }
-  $(".mod-foot").hidden = [...$(".mod-foot").children].every((c) => c.hidden);
-  requestAnimationFrame(() => { snapBars(ul); fit(); });
+  list.scrollTop = scroll;
+  if (focused) list.querySelector(`[data-task-id="${focused}"]`)?.focus({preventScroll:true});
+  requestAnimationFrame(fit);
 }
 
 function fit() {
@@ -174,12 +136,12 @@ function fit() {
 async function load(opened = false) {
   const request = ++loading;
   try {
-    const [day, tasks, ui] = await Promise.all([get("/api/day"), get("/api/tasks"), get("/api/ui")]);
+    const [tasks, ui] = await Promise.all([get("/api/widget_tasks"), get("/api/ui")]);
     if (request !== loading) return;
     prefs = ui;
     applyMotion();
-    last = [day, tasks];
-    render(day, tasks);
+    last = tasks;
+    render(tasks);
     if (opened) maybeWake();
   } catch (e) { /* backend restarting: keep the last view, retry on the next tick */ }
 }
@@ -188,7 +150,7 @@ async function load(opened = false) {
    enabled in Ajustes. Never on the periodic refresh, never while hidden; remembered in ui.json (wake_day), so
    hiding and showing again the same day does not replay it. The expanded view does the same when it opens first. */
 async function maybeWake() {
-  const today = last && last[0].today;
+  const today = last?.today;
   if (!prefs.wake || !shell() || !today || prefs.wake_day === today) return;
   try { const st = await shell().state(); if (!st.visible || st.mode !== "compact") return; } catch (e) { return; }
   try { await setPrefs({ wake_day: today }); prefs.wake_day = today; } catch (e) { return; }
@@ -221,14 +183,15 @@ async function switchView(next = prefs.view === "tasks" ? "projects" : "tasks") 
   if (!last) return;
   const w = $("#widget");
   w.classList.add("recal");
-  render(...last);
+  render(last);
   setTimeout(() => w.classList.remove("recal"), 450);
 }
 
 /* Development triggers for the cinematic layer (simulation: nothing is recorded). */
-function devEvent(kind) {
-  if (!last || FX.isBusy()) return;
-  const p = last[0].pulse[0];
+async function devEvent(kind) {
+  if (FX.isBusy()) return;
+  const day = await get("/api/day").catch(() => null);
+  const p = day?.pulse[0];
   if (!p) return;
   const row = document.querySelector(`#projects .row[data-id="${p.project_id}"]`);
   const reached = p.progress && p.progress.inputs ? p.progress.inputs.milestones_reached : 0;
@@ -244,17 +207,15 @@ function devEvent(kind) {
 $("#viewBtn").onclick = (event) => switchView(event.target.closest("[data-v]")?.dataset.v);
 $("#taskMore").onclick = () => {
   showAllTasks = !showAllTasks;
-  render(...last);
+  render(last);
   if (showAllTasks) $("#taskList").querySelectorAll("button")[MAX_TASKS]?.focus();
 };
 $("#densityBtn").onclick = async () => {
   try { prefs = await setPrefs({ density: prefs.density === "normal" ? "compact" : "normal" }); } catch (e) { return; }
-  if (last) render(...last);
+  if (last) render(last);
 };
 $("#expandBtn").onclick = () => expand();
 $("#reviewDay").onclick = () => expand({ review: true });
-$("#otherLine").onclick = () => expand();
-$("#tasksLine").onclick = () => switchView("tasks");
 $("#hideBtn").onclick = () => shell() && shell().hide();
 $("#pinBtn").onclick = async () => {
   const st = await shell().toggle_on_top();

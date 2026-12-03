@@ -38,6 +38,7 @@ ROUTINE_PREFIX = "rutina:"
 class Store:
     def __init__(self, data_dir=None):
         """data_dir=None → the sandbox (scenarios, reset). A data folder → that real data, no reset."""
+        self.daily_groups = set()
         self.real = data_dir is not None
         self.dir = paths.sandbox_dir() if not self.real else data_dir
         os.environ["PULSO_DATA_DIR"] = str(self.dir)     # any V1 helper that writes goes to this same folder
@@ -206,6 +207,15 @@ class Store:
         if not t or t["status"] != "pending":
             raise KeyError(tid)
         wid = t["work_unit_id"]
+        pid = t["project_id"] if project_id is ... else int(project_id or 0) or None
+        if at is not ... or pid != t["project_id"]:
+            start, end = rutinas.clean_window(t["at"] if at is ... else at, t["until"] if at is ... else until)
+            if pid in self.daily_groups and start and end:
+                def minutes(clock):
+                    hours, mins = map(int, clock.split(":"))
+                    return hours * 60 + mins
+                if minutes(end) - minutes(start) > 240:
+                    raise ValueError("Una Tarea Diaria dura hasta 4 horas. Reduce el horario o divídela en dos tareas.")
         if title is not None:
             if wid:
                 w = workunits.rename(self.conn, wid, title)
@@ -224,10 +234,11 @@ class Store:
                 cur = tasks.get(self.tconn, t["id"])
                 w = workunits.create(self.conn, pid, cur["title"], state="committed", origin="hoy")
                 self.tconn.execute("UPDATE tasks SET work_unit_id=?, project_id=?, label=NULL WHERE id=?", (w["id"], pid, t["id"]))
+                self.tconn.execute("UPDATE subtasks SET work_unit_id=? WHERE task_id=? AND work_unit_id IS NULL",
+                                   (w["id"], t["id"]))
                 self.tconn.commit()
         if at is not ...:
-            a, u = rutinas.clean_window(at, until)
-            tasks.set_time(self.tconn, t["id"], a, u)
+            tasks.set_time(self.tconn, t["id"], start, end)
         return self.state()
 
     def _day_start(self):
@@ -266,12 +277,22 @@ class Store:
                           "projects_advanced": len({t["project_id"] for t in done if t.get("work_unit_id")})}}
 
     # ------------------------------------------------------------ actions
-    def do_today(self, wid):
+    def do_today(self, wid, commit_proposal=False):
+        if commit_proposal:
+            w = workunits.get(self.conn, int(wid))
+            if w and w["state"] == "proposed":
+                workunits.set_state(self.conn, w["id"], "committed", "user", detail="elegida para Hoy toca")
         workunits.do_today(self.conn, self.tconn, int(wid))
         return self.state()
 
     def add(self, title, project_id=None, label=None, tomorrow=False):
-        tasks.create(self.tconn, title, project_id or None, label=label, tomorrow=tomorrow)
+        pid = int(project_id) if project_id else None
+        if pid in self.daily_groups:
+            with self.conn:
+                unit = workunits.create(self.conn, pid, title, origin="hoy", commit=False)
+                tasks.create(self.tconn, unit["title"], pid, work_unit_id=unit["id"], tomorrow=tomorrow)
+        else:
+            tasks.create(self.tconn, title, pid, label=label, tomorrow=tomorrow)
         return self.state()
 
     def new_unit(self, project_id, title, today=True):
@@ -335,7 +356,19 @@ class Store:
             tasks.delete(self.tconn, t["id"])
         return self.state()
 
-    def complete(self, tid) -> dict:
+    def completion_reward(self, reward, pid, child_count, context):
+        if child_count:
+            reward.update(level="cinematic", reason="mother_task", mother_name=reward["title"],
+                          child_count=child_count)
+        if context and pid:
+            reward.update(context(pid))
+        reward["at"] = timeutil.now()
+        self.meta["log"].append({k: reward[k] for k in ("level", "title", "project_name", "at", "reason", "mother_name")
+                                 if k in reward})
+        self._save()
+        return reward
+
+    def complete(self, tid, context=None) -> dict:
         """Complete from Hoy and decide the reward level from what really changed."""
         t = tasks.get(self.tconn, int(tid))
         if not t or t["status"] != "pending":
@@ -344,6 +377,7 @@ class Store:
         if t["work_unit_id"]:
             w = workunits.get(self.conn, t["work_unit_id"])
             before = workunits.counts(self.conn, w["project_id"])
+        child_count = tasks.completed_children(self.tconn, t)
         tasks.complete(self.tconn, t["id"])
         reward = {"level": "micro", "task_id": t["id"], "title": t["title"]}
         if t["work_unit_id"]:
@@ -357,17 +391,8 @@ class Store:
                       "project_name": p["name"] if p else None, "scope": scope, "resolved": resolved,
                       "resolved_before": sum(before[s] for s in workunits.RESOLVED),
                       "next_unit": {"id": nxt["id"], "title": nxt["title"]} if nxt else None}
-            # a real fact only: the whole committed scope, of more than one unit, with no proposal still open
-            # (one committed unit among ideas is not «alcance completo»)
-            if scope >= 2 and resolved == scope and not after["proposed"]:
-                reward.update(level="cinematic", reason="scope", headline="ALCANCE COMPLETO")
+        self.completion_reward(reward, reward.get("project_id") or t["project_id"], child_count, context)
         st = self.state()
-        if not st["today"] and reward.get("reason") == "scope":
-            reward["also_clear_day"] = True
-        reward["at"] = timeutil.now()
-        self.meta["log"].append({k: reward.get(k) for k in ("level", "title", "project_name", "at", "reason")})
-        self._save()
-        st["log"] = self.meta["log"][-30:]
         return {"state": st, "reward": reward}
 
     def undo_complete(self, tid):

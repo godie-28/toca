@@ -104,6 +104,13 @@ def _project_names(conn):
     return {p["id"]: p["name"] for p in projects.list_projects(conn, projects.LIVE)}
 
 
+def _review_due(tconn, pending):
+    from . import jornadas
+    day, evening = jornadas.clock()
+    return evening and any(not t["is_demo"] for t in pending) and not tconn.execute(
+        "SELECT 1 FROM daily_reviews WHERE day=? AND earned=1", (day,)).fetchone()
+
+
 def _task_payload(conn, tconn):
     """Today: pending tasks (independent + references to work units, always with the unit's current title),
     history, and up to three suggestions (never added automatically)."""
@@ -114,10 +121,7 @@ def _task_payload(conn, tconn):
         return t
     pending = workunits.decorate(conn, tasks.list_pending(tconn))
     history = workunits.decorate(conn, tasks.history(tconn))
-    from . import jornadas
-    day, evening = jornadas.clock()
-    review_due = evening and any(not t["is_demo"] for t in pending) and not tconn.execute(
-        "SELECT 1 FROM daily_reviews WHERE day=? AND earned=1", (day,)).fetchone()
+    review_due = _review_due(tconn, pending)
     return {"pending": [deco(t) for t in pending], "history": [deco(t) for t in history], "review_due": review_due,
             "suggestions": flow.suggest_today(conn, tconn)}
 
@@ -328,6 +332,22 @@ class Handler(BaseHTTPRequestHandler):
             raise KeyError(path)
         res, rid, action = m.group(1), m.group(2) and int(m.group(2)), m.group(3)
 
+        if path == "/api/widget_tasks" and method == "GET":
+            pending = workunits.decorate(conn, tasks.list_pending(tconn))
+            names = _project_names(conn)
+            rel = {}
+            hoy_app = getattr(self.server, "hoy_app", None)
+            if hoy_app and hoy_app.ctl and Path(hoy_app.data).resolve() == config.data_dir().resolve():
+                from v2.app_api import hoy_context
+                with hoy_app.lock:
+                    rel = hoy_context(hoy_app.ctl)["rel"]
+            for t in pending:
+                owner = rel.get(str(t["project_id"]), {})
+                t["daily"] = bool(owner and not owner["is_mother"])
+                t["root_id"] = owner.get("mother") or t["project_id"]
+                t["root_name"] = owner.get("mother_name") or names.get(t["project_id"])
+                t["parent_name"] = owner.get("name") if t["daily"] else None
+            return {"today": timeutil.today(), "pending": pending, "review_due": _review_due(tconn, pending)}
         if res == "day" and method == "GET":
             day = (q.get("date") or [timeutil.today()])[0]
             out = pulse.recompute_day(conn, day)
@@ -448,6 +468,11 @@ class Handler(BaseHTTPRequestHandler):
                              **({"project_id": d["project_id"]} if "project_id" in d and not t["work_unit_id"] else {}),
                              **({"important": bool(d["important"])} if "important" in d else {}))
             elif method == "POST" and rid and action in ("complete", "delete", "restore", "unselect"):
+                hoy_app = getattr(self.server, "hoy_app", None)
+                if action == "complete" and hoy_app and hoy_app.data and Path(hoy_app.data).resolve() == config.data_dir().resolve():
+                    with hoy_app.lock:
+                        result = hoy_app.hoy("complete", {"task_id": rid})
+                    return {**_task_payload(conn, tconn), "reward": result["reward"]}
                 if action == "restore" and t["work_unit_id"]:   # one Today reference per work unit, never two
                     w = workunits.get(conn, t["work_unit_id"])
                     if t["work_unit_id"] in workunits.today_refs(tconn):

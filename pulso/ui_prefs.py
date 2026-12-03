@@ -1,6 +1,6 @@
 """Remembered interface preferences (data/ui.json), shared by the compact widget and the expanded view.
 
-    view      projects (default: projects dominant, tasks below) | tasks (the day's tasks dominant)
+    view      tasks (default: today’s tasks) | projects (the same tasks grouped by project)
     density   compact (default widget: emblem, name, pulse, bar) | normal (wider widget, with descriptions)
     wake      true (default) | false — the short "system wake" sequence on the first opening of the day
     motion    system (default: follow Windows «Mostrar animaciones») | reduced (always reduced motion)
@@ -18,7 +18,7 @@ import threading
 from . import config
 
 VIEWS = ("projects", "tasks")
-DEFAULT_VIEW = "projects"
+DEFAULT_VIEW = "tasks"
 _write_lock = threading.Lock()
 CHOICES = {"view": VIEWS, "density": ("compact", "normal"), "wake": (True, False), "motion": ("system", "reduced")}
 DEFAULTS = {"view": DEFAULT_VIEW, "density": "compact", "wake": True, "motion": "system", "wake_day": None}

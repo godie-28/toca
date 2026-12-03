@@ -18,7 +18,7 @@
       <span class="sigil" aria-hidden="true"></span><span class="grip" aria-hidden="true"></span>
     </span>
     <button id="viewBtn" class="switch view-switch" title="Cambiar prioridad (Ctrl + .)" aria-label="Cambiar prioridad">
-      <span data-v="projects">Proyectos</span><span data-v="tasks">Tareas</span>
+      <span data-v="tasks">Tareas</span><span data-v="projects">Proyectos</span>
     </button>
     <span id="clock" class="readout"></span>
     <button id="densityBtn" class="ib" title="Densidad: compacto / normal" aria-pressed="false">
@@ -35,14 +35,8 @@
     </button>
   </header>
 
-  <section class="mod mod-projects" id="projMod" aria-label="Proyectos">
-    <div class="mod-head"><span class="grab pywebview-drag-region"><span class="tag">Proyectos</span><span id="projCount" class="count"></span><span class="readout dim">Activos</span></span></div>
-    <ul id="projects" class="rows"></ul>
-    <p id="empty" class="quiet empty" hidden>No hay proyectos activos.</p>
-  </section>
-
-  <section id="taskBox" class="mod mod-tasks task-box" aria-label="Tareas de hoy" hidden>
-    <div class="mod-head"><span class="grab pywebview-drag-region"><span class="tag g">Tareas</span><span id="taskCount" class="count"></span><span class="readout dim">Hoy toca</span></span></div>
+  <section id="taskBox" class="mod mod-tasks task-box" aria-label="Tareas de hoy">
+    <div class="mod-head"><span class="grab pywebview-drag-region"><span class="tag g">Tareas Diarias</span><span id="taskCount" class="count"></span><span class="readout dim">Hoy toca</span></span></div>
     <ul id="taskList" class="task-list"></ul>
     <button type="button" id="taskMore" class="quiet more" aria-controls="taskList" hidden></button>
     <p id="taskFeedback" role="status" aria-live="polite"></p>
@@ -50,9 +44,6 @@
 
   <footer class="mod mod-foot foot">
     <button id="reviewDay" class="line" hidden>¿Qué dejas para mañana?</button>
-    <button id="otherLine" class="line" hidden></button>
-    <button id="tasksLine" class="line"></button>
-    <p id="asOf" class="quiet asof" hidden></p>
   </footer>
 </div>
 <script src="/static/iconos.js"></script>
